@@ -101,4 +101,3 @@ Escopo de escrita: `src`, `apps`, `migrations`, `tests`, `README-R05.md`.
 - `AGENTS.md` e `docs/02-architecture.md` ainda declaram D-01 (100% Cloudflare); a revogação formal (DP-02) exige edição de `AGENTS.md`/`docs/`, fora do escopo de escrita permitido (`src,apps,migrations,tests,README-R05.md`). Registrado aqui como divergência documental.
 - Playground com `AI.run` no perfil self-hosted lança erro explícito (AI é binding Cloudflare); preview sem execução continua funcionando.
 - PostgreSQL 17 local (Docker) permanece disponível para as lanes que o exigem; este serviço usa SQLite real (arquivo) no perfil self-hosted, alinhado ao padrão "SQLite local-first" e ao fato de o schema ser SQLite/D1.
-
