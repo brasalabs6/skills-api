@@ -1,7 +1,7 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import type { Vars, Principal } from "../types";
-import { ApiError, now, parse, sha256, uid } from "./core";
+import type { Vars, Principal } from "../types.ts";
+import { ApiError, now, parse, sha256, uid } from "./core.ts";
 
 let jwksCache: ReturnType<typeof createRemoteJWKSet> | null = null;
 let jwksIssuer: string | null = null;
@@ -14,10 +14,20 @@ function getJWKS(domain: string) {
 }
 async function getIdentity(c:Context<Vars>):Promise<{sub:string;email:string}|null>{
   const env=c.env, cookie=c.req.header("cookie")?.match(/(?:^|;\s*)CF_Authorization=([^;]+)/)?.[1];
-  const token=c.req.header("cf-access-jwt-assertion")||cookie;
+  const authorization=c.req.header("authorization");
+  const bearer=authorization?.startsWith("Bearer ")&&!authorization.startsWith("Bearer reg_")?authorization.slice(7):undefined;
+  const token=c.req.header("cf-access-jwt-assertion")||cookie||bearer;
   if(token && env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD){
     const issuer=env.ACCESS_TEAM_DOMAIN.replace(/\/$/,"");
     const verified=await jwtVerify(token,getJWKS(issuer),{issuer:issuer,audience:env.ACCESS_AUD});
+    const sub=String(verified.payload.sub??"");
+    const email=String(verified.payload.email??"").toLowerCase();
+    if(sub && email)return {sub,email};
+  }
+  // Self-hosted profile: local HS256 JWT, no Cloudflare account required.
+  if(env.SELFHOSTED_JWT_SECRET && token){
+    const issuer=env.SELFHOSTED_JWT_ISSUER||"skills-api-selfhosted";
+    const verified=await jwtVerify(token,new TextEncoder().encode(env.SELFHOSTED_JWT_SECRET),{issuer,audience:env.SELFHOSTED_JWT_AUDIENCE||"skills-api",algorithms:["HS256"]});
     const sub=String(verified.payload.sub??"");
     const email=String(verified.payload.email??"").toLowerCase();
     if(sub && email)return {sub,email};

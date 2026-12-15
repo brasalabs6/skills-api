@@ -1,5 +1,5 @@
-import type { Env } from "../types";
-import { decrypt, now, uid } from "./core";
+import type { Env } from "../types.ts";
+import { decrypt, now, uid } from "./core.ts";
 
 const sign = async (secret:string,body:string):Promise<string>=>{
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(secret),{name:"HMAC",hash:"SHA-256"},false,["sign"]);

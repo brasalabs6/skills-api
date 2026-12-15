@@ -1,7 +1,15 @@
-import type { Env, Principal } from "../types";
+import type { Env, Principal } from "../types.ts";
 
 export class ApiError extends Error {
-  constructor(public code: string, public status = 400, public details: Record<string, unknown> = {}) { super(code); }
+  code: string;
+  status: number;
+  details: Record<string, unknown>;
+  constructor(code: string, status = 400, details: Record<string, unknown> = {}) {
+    super(code);
+    this.code = code;
+    this.status = status;
+    this.details = details;
+  }
 }
 export const uid = () => crypto.randomUUID();
 export const now = () => new Date().toISOString();
@@ -18,6 +26,10 @@ export function canonical(input: unknown): string {
 export async function sha256(s: string): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(hash), b=>b.toString(16).padStart(2,"0")).join("");
+}
+export const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
+export async function contentDigest(canonicalJson: string): Promise<string> {
+  return "sha256:" + (await sha256(canonicalJson));
 }
 export function requireHuman(p: Principal, roles: string[] = []): void {
   if (p.kind !== "human" || (roles.length > 0 && !roles.includes(p.role))) throw new ApiError("permission_denied", 403);
@@ -93,15 +105,18 @@ export async function hydrateSkill(env:Env, definition:any):Promise<any>{
   for(const [name,val] of Object.entries(definition.assets??{})){
     const meta=val as any; const object=await env.ASSETS.get(meta.r2_key);
     if(!object)throw new ApiError("file_unavailable",503);
-    files[name]={...meta,text_content:await object.text()};
+    const text=await object.text();
+    if((await sha256(text))!==meta.sha256)throw new ApiError("digest_mismatch",409,{filename:name});
+    files[name]={...meta,text_content:text};
   }
   return {...definition,assets:files};
 }
 export function dbError(e:unknown):never{
   if(e instanceof ApiError)throw e;
   const msg=String(e);
-  for(const code of ["permission_denied","test_required","review_required","reason_required","alias_conflict","version_conflict","immutable_version"])
-    if(msg.includes(code))throw new ApiError(code,["alias_conflict","version_conflict"].includes(code)?409:403);
+  for(const code of ["permission_denied","test_required","review_required","reason_required","alias_conflict","version_conflict","immutable_version","version_revoked"])
+    if(msg.includes(code))throw new ApiError(code,["alias_conflict","version_conflict","version_revoked"].includes(code)?409:code==="immutable_version"?409:403);
+  if(msg.includes("digest_invalid"))throw new ApiError("digest_mismatch",422);
   if(msg.includes("UNIQUE constraint failed"))throw new ApiError("conflict",409);
   throw e;
 }
