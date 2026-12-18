@@ -1,8 +1,9 @@
 import { DatabaseSync } from "node:sqlite";
+import type { Store, StoreResult, StoreStatement } from "../server/store/port.ts";
 
 type Param = unknown;
 
-export class SqliteStatement {
+export class SqliteStatement implements StoreStatement {
   #db: DatabaseSync;
   #sql: string;
   #params: Param[];
@@ -20,7 +21,7 @@ export class SqliteStatement {
     if (col) return (row[col] ?? null) as T;
     return { ...row } as T;
   }
-  async all<T = any>(): Promise<{ results: T[]; success: boolean; meta: Record<string, unknown> }> {
+  async all<T = any>(): Promise<StoreResult<T>> {
     const rows = this.#db.prepare(this.#sql).all(...(this.#params as any[])) as any[];
     return {
       results: rows.map((r) => ({ ...r })) as T[],
@@ -28,7 +29,7 @@ export class SqliteStatement {
       meta: { changes: 0, last_row_id: 0, duration: 0, served_by: "selfhosted", changed_db: false, size_after: 0, rows_read: rows.length, rows_written: 0 },
     };
   }
-  async run(): Promise<{ results: unknown[]; success: boolean; meta: Record<string, unknown> }> {
+  async run(): Promise<StoreResult<unknown>> {
     const info = this.#db.prepare(this.#sql).run(...(this.#params as any[]));
     const changes = Number(info.changes ?? 0);
     return {
@@ -45,7 +46,7 @@ export class SqliteStatement {
   }
 }
 
-export class SqliteD1 {
+export class SqliteD1 implements Store {
   #db: DatabaseSync;
   constructor(path: string) {
     this.#db = new DatabaseSync(path);

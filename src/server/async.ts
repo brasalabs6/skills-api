@@ -40,7 +40,7 @@ export async function processEvent(env:Env,eventId:string):Promise<void>{
         if(result.ok){await env.DB.prepare("UPDATE webhook_deliveries SET status='delivered',leased_until=NULL,delivered_at=CURRENT_TIMESTAMP,last_response_code=? WHERE id=?").bind(code,row.id).run();continue;}
       }finally{clearTimeout(timer);}
     }catch{/* Network or decrypt error; retry */}
-    if(row.attempts>=4)await env.DB.prepare("UPDATE webhook_deliveries SET status='dead',leased_until=NULL,last_response_code=? WHERE id=?").bind(code,row.id).run();
+    if(row.attempts+1>=4)await env.DB.prepare("UPDATE webhook_deliveries SET status='dead',leased_until=NULL,last_response_code=? WHERE id=?").bind(code,row.id).run();
     else await env.DB.prepare("UPDATE webhook_deliveries SET status='pending',leased_until=NULL,last_response_code=?,next_attempt_at=datetime('now',?) WHERE id=?").bind(code,"+"+Math.min(60,2**row.attempts)+" minutes",row.id).run();
   }
 }

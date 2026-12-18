@@ -1,0 +1,11 @@
+# RED baseline: base commit b4e0eb7bd7676e45c98a1f6cdcf6dc8daabbc9f3 (work/hub-skills-outbox-pg)
+# command: BRASA_ORACLE_ROOT=/tmp/skills-base-rOw7 python3 tests/acceptance/CHG-004/run_oracles.py
+
+FAIL run_oracles: backup_oracle.py, outbox_oracle.py, pg_oracle.py
+--- backup_oracle.py (exit 1)
+FAIL backup_oracle: scripts/backup-selfhosted.ts missing
+--- outbox_oracle.py (exit 1)
+FAIL outbox_oracle: apps/selfhosted/main.ts still has the R05 no-op EVENT_QUEUE.send
+--- pg_oracle.py (exit 1)
+FAIL pg_oracle: src/server/store/port.ts missing
+exit=1

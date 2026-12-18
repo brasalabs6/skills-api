@@ -1,4 +1,5 @@
 import type { Env, Principal } from "../types.ts";
+import type { Store } from "./store/port.ts";
 
 export class ApiError extends Error {
   code: string;
@@ -128,7 +129,7 @@ export function assertSameOrigin(request:Request):void {
 export function limited(body:any,bytes=256000):void{
   if(JSON.stringify(body).length>bytes)throw new ApiError("payload_too_large",413);
 }
-export function aud(db:D1Database,p:Principal,event_type:string,asset_id:string|null=null,version:number|null=null,before:any=null,after:any=null,reason:string|null=null){
+export function aud(db:Store,p:Principal,event_type:string,asset_id:string|null=null,version:number|null=null,before:any=null,after:any=null,reason:string|null=null){
   return db.prepare("INSERT INTO ai_asset_audit_logs(id,workspace_id,actor_id,event_type,asset_id,version,before_json,after_json,reason) VALUES(?,?,?,?,?,?,?,?,?)")
    .bind(uid(),p.workspace_id,p.id,event_type,asset_id,version,before==null?null:json(before),after==null?null:json(after),reason);
 }

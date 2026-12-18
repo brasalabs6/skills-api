@@ -1,0 +1,10 @@
+killed mutant outbox-noop-send: outbox_oracle.py exit 1 (FAIL outbox_oracle: apps/selfhosted/main.ts still has the R05 no-op EVENT_QUEUE.send)
+killed mutant outbox-no-sweep-timer: outbox_oracle.py exit 1 (FAIL outbox_oracle: apps/selfhosted/main.ts does not schedule a periodic sweep)
+killed mutant pg-missing-adapter: pg_oracle.py exit 1 (FAIL pg_oracle: src/selfhosted/pg-store.ts missing)
+killed mutant pg-missing-migration: pg_oracle.py exit 1 (FAIL pg_oracle: migrations/postgres must contain 0001_init.sql and 0002_versioning_contract.sql, found ['0001_init.sql'])
+killed mutant pg-unpinned-driver: pg_oracle.py exit 1 (FAIL pg_oracle: package.json pg must be pinned exactly, found 'latest')
+killed mutant pg-no-checksum-check: pg_oracle.py exit 1 (FAIL pg_oracle: pg-migrate missing token: 'migration_checksum_mismatch')
+killed mutant backup-missing-manifest: backup_oracle.py exit 1 (FAIL backup_oracle: backup-selfhosted.ts missing token: 'join(outDir, "manifest.json")')
+killed mutant restore-no-nonempty-check: backup_oracle.py exit 1 (FAIL backup_oracle: restore-selfhosted.ts missing token: 'statSync(dbPath).size > 0')
+killed mutant runbook-missing: backup_oracle.py exit 1 (FAIL backup_oracle: docs/runbooks/backup-restore.md missing)
+PASS mutants: 9 mutants killed

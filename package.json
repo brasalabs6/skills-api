@@ -13,6 +13,9 @@
     "test:e2e": "vitest run tests/r05-skills-e2e.test.ts",
     "verify": "npm run typecheck && npm test && npm run build && python3 tests/sqlite_schema_smoke.py && npx wrangler d1 migrations apply DB --local",
     "migrate": "node scripts/migrate-selfhosted.ts",
+    "migrate:postgres": "node scripts/migrate-postgres.ts",
+    "backup:selfhosted": "node scripts/backup-selfhosted.ts",
+    "restore:selfhosted": "node scripts/restore-selfhosted.ts",
     "start": "node apps/selfhosted/main.ts",
     "healthcheck": "node scripts/healthcheck.mjs",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
@@ -22,16 +25,18 @@
   "dependencies": {
     "@hono/zod-validator": "0.7.6",
     "hono": "4.13.27",
-    "zod": "4.6.7",
     "jose": "6.3.1",
+    "lucide-react": "0.468.0",
+    "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-router": "7.18.7",
-    "lucide-react": "0.468.0"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.72.3",
     "@cloudflare/workers-types": "5.20261211.1",
+    "@types/pg": "8.23.1",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "5.2.0",
