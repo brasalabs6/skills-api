@@ -23,6 +23,6 @@ O repositório é **uma especificação até a implementação começar**. Não 
 ## Estados de tarefas
 Usar `READY`, `ACTIVE`, `BLOCKED`, `WAITING_DECISION`, `WAITING_EXTERNAL`, `DONE`, `DEFERRED`, `SUPERSEDED` e IDs estáveis `REG-###`. Não marcar DONE somente por ter criado arquivos: verificar DoD e evidência.
 
-## Decisão permanente Cloudflare
+## Decisão de arquitetura (histórico: D-01 REVOGADA por DP-02 em 2026-12-15)
 
-A partir de 2026-10-09, a arquitetura de implantação é **100% Cloudflare**. Implementar com Workers/React Router 7, D1 SQLite, R2, Access, Workers AI e Queues/Cron. **Não** reintroduzir Next.js+Postgres/Supabase/Vercel como dependências sem ADR e nova aprovação. Consultar `docs/15-d1-transactions.md` antes de escrever serviços de versão/alias e `docs/14-cloudflare-deployment.md` antes de tocar recursos reais. `wrangler.example.jsonc` tem placeholders e não autoriza deploy. Preservar referências de fonte (`sources/`) e aceites.
+A decisão histórica de 2026-10-09 (D-01, perfil único Cloudflare) está **REVOGADA** por DP-02 (`DECISOES-OPERADOR-2026-12-15.md`). Vigora a paridade comportamental entre dois perfis atrás de portas: **Cloudflare** (Worker + D1 + R2 + Access + Workers AI + Queues/Cron) e **Self-hosted A03** (Node LTS + Hono + PostgreSQL, Ramo 14; SQLite da R05 é stopgap até CHG-004). Ver `docs/adr/ADR-0001-paridade-cloudflare-selfhosted.md`. Consultar `docs/15-d1-transactions.md` antes de escrever serviços de versão/alias e `docs/14-cloudflare-deployment.md` antes de tocar recursos reais. `wrangler.jsonc` tem placeholders por ambiente e não autoriza deploy. Preservar referências de fonte (`sources/`) e aceites.

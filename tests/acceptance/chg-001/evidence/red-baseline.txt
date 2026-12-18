@@ -1,0 +1,95 @@
+NOTE: real identifiers observed on the base checkout are redacted below (this repository is PUBLIC).
+
+=== CHG-001 RED baseline evidence ===
+base SHA: a519ae9cc62fa8e1366ffcf6cc9f1e47b46936e8
+checkout: /tmp/skills-red (git archive of base a519ae9)
+
+--- P0-1: npm ci without package-lock.json ---
+$ npm ci --no-audit --no-fund
+npm error code EUSAGE
+npm error
+npm error The `npm ci` command can only install with an existing package-lock.json or
+npm error npm-shrinkwrap.json with lockfileVersion >= 1. Run an install with npm@5 or
+npm error later to generate a package-lock.json file, then try again.
+npm error
+npm error Clean install a project
+npm error
+npm error Usage:
+npm error npm ci
+npm error
+npm error Options:
+npm error [--install-strategy <hoisted|nested|shallow|linked>] [--legacy-bundling]
+npm error [--global-style] [--omit <dev|optional|peer> [--omit <dev|optional|peer> ...]]
+npm error [--include <prod|dev|optional|peer> [--include <prod|dev|optional|peer> ...]]
+npm error [--strict-peer-deps] [--foreground-scripts] [--ignore-scripts]
+npm error [--allow-directory <all|none|root>] [--allow-file <all|none|root>]
+npm error [--allow-git <all|none|root>] [--allow-remote <all|none|root>]
+npm error [--allow-scripts <package-list> [--allow-scripts <package-list> ...]]
+npm error [--strict-allow-scripts] [--dangerously-allow-all-scripts] [--no-audit]
+exit=1
+
+--- P0-1: package.json latest pins ---
+$ rg -n '"latest"' package.json
+27:    "@cloudflare/vite-plugin": "latest",
+28:    "@cloudflare/workers-types": "latest",
+35:    "wrangler": "latest"
+exit=0
+
+--- P0-1b: npx vite build (plugin 2.0.3 from seeded node_modules) ---
+$ npx vite build
+error during build:
+Error: Found `wrangler.jsonc` but no `cloudflare.config.ts`. The Cloudflare Vite plugin no longer reads Wrangler configuration files, so this configuration would be ignored. Run `npx cf migrate --bundler vite` to generate `cloudflare.config.ts`.
+    at loadCloudflareConfig (file:///home/nonexphere/coordenador/planos/portfolio-20261218/worktrees/wt-skills-hygiene-bip/<node_modules>/@cloudflare/vite-plugin/dist/index.mjs:957:48)
+    at resolvePluginConfig (file:///home/nonexphere/coordenador/planos/portfolio-20261218/worktrees/wt-skills-hygiene-bip/<node_modules>/@cloudflare/vite-plugin/dist/index.mjs:759:29)
+    at async BasicMinimalPluginContext.config (file:///home/nonexphere/coordenador/planos/portfolio-20261218/worktrees/wt-skills-hygiene-bip/<node_modules>/@cloudflare/vite-plugin/dist/index.mjs:1648:33)
+    at async runConfigHook (file:///home/nonexphere/coordenador/planos/portfolio-20261218/worktrees/wt-skills-hygiene-bip/<node_modules>/vite/dist/node/chunks/config.js:36193:15)
+    at async resolveConfig (file:///home/nonexphere/coordenador/planos/portfolio-20261218/worktrees/wt-skills-hygiene-bip/<node_modules>/vite/dist/node/chunks/config.js:35695:13)
+    at async createBuilder (file:///home/nonexphere/coordenador/planos/portfolio-20261218/worktrees/wt-skills-hygiene-bip/<node_modules>/vite/dist/node/chunks/config.js:34125:19)
+exit=1
+
+--- P0-2: real identifiers in wrangler.jsonc ---
+$ rg -n 'database_id|database_name|bucket_name|queue|dead_letter_queue|"name"' wrangler.jsonc
+3:  "name": "<worker-name>",
+12:      "database_name": "<d1-name>",
+13:      "database_id": "<redacted-real-d1-uuid>",
+20:      "bucket_name": "<bucket-name>"
+26:  "queues": {
+30:        "queue": "<queue-name>"
+35:        "queue": "<queue-name>",
+38:        "dead_letter_queue": "<dlq-name>"
+exit=0
+
+--- P0-2: account subdomain in runbook ---
+$ rg -n 'workers.dev' docs/17-deployment-runbook.md
+6:Cloudflare Access já foi habilitado. Foi criada a aplicação `<worker-name>` para `<worker-name>.<account-subdomain>.workers.dev`, com política *Allow owner only* restrita ao e-mail autorizado. Ainda é necessário testar o login real e a negação do usuário não autorizado antes do deploy final.
+exit=0
+
+--- P0-3: D-01 obligation in AGENTS.md ---
+$ rg -n '100% on Cloudflare|do not introduce PostgreSQL' AGENTS.md
+4:- The product must run 100% on Cloudflare (Workers, D1, R2, Workers AI, Access, Queues, Cron); do not introduce PostgreSQL, Supabase or Vercel.
+exit=0
+
+--- P0-3: D-01 approved in canonical docs ---
+$ rg -n 'D-01' docs/02-architecture.md docs/12-decisions-risks.md
+docs/02-architecture.md:1:# 02 — Arquitetura Cloudflare-native (decisão D-01: APROVADA)
+docs/12-decisions-risks.md:5:- **D-01 [APPROVED]** — **100% Cloudflare**, sem PostgreSQL, Supabase, Vercel e serviços externos como dependências obrigatórias. D1 substituirá PostgreSQL dos PDFs.
+exit=0
+
+--- P0-5: CI uses npm install ---
+$ rg -n 'npm install|npm ci' .github/workflows/ci.yml
+15:      - run: npm install --no-audit --no-fund
+exit=0
+
+--- P0-5: .env.example lacks self-hosted vars ---
+$ rg -n 'SELFHOSTED_JWT_SECRET|SKILLS_DB_PATH|PORT' .env.example
+exit=1
+
+--- P0-5: package.json lacks canonical scripts ---
+$ rg -n 'verify|test:negative|test:e2e|healthcheck|migrate|"start"' package.json
+12:    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+13:    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+exit=0
+
+--- P0-5: no scripts/brasa_verify.py ---
+$ test -f scripts/brasa_verify.py
+exit=1

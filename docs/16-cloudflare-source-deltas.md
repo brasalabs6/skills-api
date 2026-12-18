@@ -1,8 +1,10 @@
-# 16 — O que mudou dos PDFs para Cloudflare
+# 16 — O que mudou dos PDFs para Cloudflare (histórico; D-01 REVOGADA por DP-02)
+
+> **Nota de vigência:** D-01 (perfil único Cloudflare) foi **REVOGADA** por DP-02 (2026-12-15). A tabela abaixo registra o desvio histórico do perfil Cloudflare; o perfil Self-hosted A03 (Node LTS + Hono + PostgreSQL, Ramo 14) restaura o PostgreSQL como alvo do self-hosted (CHG-004), com SQLite da R05 como stopgap. Ver `docs/adr/ADR-0001-paridade-cloudflare-selfhosted.md`.
 
 | Requisito dos PDFs | Implementação MVP Cloudflare | Natureza |
 |---|---|---|
-| Postgres / JSONB | D1 SQLite + JSON TEXT validado | **Desvio tecnológico aprovado** pelo pedido "100% Cloudflare"; sem mudança funcional pretendida |
+| Postgres / JSONB | D1 SQLite + JSON TEXT validado (perfil Cloudflare); PostgreSQL no perfil Self-hosted A03 (CHG-004) | **Desvio tecnológico histórico** do perfil Cloudflare (D-01 revogada por DP-02); sem mudança funcional pretendida |
 | API REST + Studio | Worker React Router + REST /v1 | proposta técnica |
 | Auth por organização/workspace | Access + RBAC D1 + Registry service tokens | proposta técnica |
 | Aliases versionados consistentes | D1 primary + CAS/`batch`/triggers, sem KV para alias | adaptação técnica necessária |

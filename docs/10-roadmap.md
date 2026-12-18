@@ -1,5 +1,7 @@
 # 10 — Plano completo, dependências, tarefas e cenários
 
+> **Vigência:** D-01 (perfil único Cloudflare) foi **REVOGADA** por DP-02 (2026-12-15). O roadmap abaixo é histórico do perfil Cloudflare; o perfil Self-hosted A03 (Node LTS + Hono + PostgreSQL, Ramo 14) e a paridade entre perfis são acompanhados pelas Changes CHG-001..CHG-005 (`docs/adr/ADR-0001-paridade-cloudflare-selfhosted.md`). Dívidas abertas: OpenAPI → CHG-003, SQLite→PostgreSQL → CHG-004, OIDC plugável → CHG-002.
+
 **Planejamento:** entregáveis ordenados pelo grafo de dependências. Estimativas abaixo são **ordens de grandeza** para 1 desenvolvedor familiarizado com stack, não promessas de cronograma. O piloto só inicia após decisões D-01–D-05; não criar cronograma fixo sem disponibilidade da equipe.
 
 ## Resultado-alvo / marcos

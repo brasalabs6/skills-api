@@ -1,6 +1,11 @@
+// PUBLIC REPOSITORY: never commit real Cloudflare resource identifiers.
+// Real D1 database IDs, account subdomains and per-environment resource names are
+// injected per environment (Wrangler env config / deployment secrets / CI), never
+// committed here. The values below are synthetic placeholders that keep
+// `wrangler deploy --dry-run` and `wrangler d1 migrations apply DB --local` valid.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "skills-api-dev",
+  "name": "skills-api",
   "main": "./src/worker.ts",
   "compatibility_date": "2026-10-09",
   "compatibility_flags": [
@@ -9,15 +14,15 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "skills-registry-dev",
-      "database_id": "d92823bc-760d-4238-9efe-3561cb1ea58a",
+      "database_name": "skills-registry",
+      "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
   "r2_buckets": [
     {
       "binding": "ASSETS",
-      "bucket_name": "skills-registry-assets-dev"
+      "bucket_name": "skills-registry-assets"
     }
   ],
   "ai": {
@@ -27,15 +32,15 @@
     "producers": [
       {
         "binding": "EVENT_QUEUE",
-        "queue": "skills-registry-events-dev"
+        "queue": "skills-registry-events"
       }
     ],
     "consumers": [
       {
-        "queue": "skills-registry-events-dev",
+        "queue": "skills-registry-events",
         "max_batch_size": 10,
         "max_retries": 5,
-        "dead_letter_queue": "skills-registry-dlq-dev"
+        "dead_letter_queue": "skills-registry-dlq"
       }
     ]
   },

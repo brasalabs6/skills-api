@@ -1,12 +1,12 @@
 # 13 — Handoff de implementação para agente
 
-**Status:** documentação pronta para iniciar implementação, mas **nenhum projeto Cloudflare foi provisionado**.
+**Status:** R05 consolidada (versionamento imutável + perfil self-hosted bootável); nenhum deploy em produção.
 
 ## Brief do agente
 
-Implementar o Prompt & Skill Registry para uso interno **100% Cloudflare**. O produto-base vem dos três PDFs em `sources/`. A arquitetura aprovada troca PostgreSQL por D1. Seguir `README.md`, `docs/01-prd-mvp.md`, `docs/02-architecture.md`, `docs/05-auth-and-policy.md`, `docs/10-roadmap.md`, `docs/11-qa-acceptance.md`, `docs/12-decisions-risks.md`, `docs/14-cloudflare-deployment.md`, `docs/15-d1-transactions.md` e `AGENTS.md`.
+Implementar o Prompt & Skill Registry com **paridade entre dois perfis** (D-01 REVOGADA por DP-02 em 2026-12-15; `docs/adr/ADR-0001-paridade-cloudflare-selfhosted.md`): **Cloudflare** (Worker + D1 + R2 + Workers AI + Queues/Cron + Access) e **Self-hosted A03** (Node LTS + Hono + PostgreSQL, Ramo 14; SQLite da R05 é stopgap até CHG-004). O produto-base vem dos três PDFs em `sources/`. Seguir `README.md`, `docs/01-prd-mvp.md`, `docs/02-architecture.md`, `docs/05-auth-and-policy.md`, `docs/10-roadmap.md`, `docs/11-qa-acceptance.md`, `docs/12-decisions-risks.md`, `docs/14-cloudflare-deployment.md`, `docs/15-d1-transactions.md` e `AGENTS.md`.
 
-- Fazer bootstrap React Router v7 + Vite + Cloudflare Workers (não Next.js/Postgres); tipagem TypeScript, D1 migrations, R2, Workers AI, Queues/Cron e Access.
+- Manter o app Hono compartilhado (`src/worker.ts`) e adaptadores em `src/selfhosted/`; tipagem TypeScript, migrations SQLite/D1, R2/FsBucket, Workers AI/stub fail-closed, Queues/Cron e Access/JWT local.
 - **Implementar fatias verticais testáveis**: authz + D1 → assets+v1 → versions+hash+immutability → aliases CAS+audit/outbox → resolve+trace → diff/test+review → UI/R2/playground/webhooks.
 - Respeitar OpenAPI, revisar schema ao implementar validações. `contracts/openapi.yaml` é contrato inicial, não executável por si.
 - Não chamar `wrangler deploy --env production`, criar buckets/db remotos, fazer push ou merge sem pedido explícito.
