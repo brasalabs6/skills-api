@@ -15,8 +15,15 @@ export type Env = {
   SELFHOSTED_JWT_SECRET?: string;
   SELFHOSTED_JWT_ISSUER?: string;
   SELFHOSTED_JWT_AUDIENCE?: string;
+  SELFHOSTED_JWT_CLOCK_TOLERANCE_SECONDS?: string;
+  OIDC_ISSUER?: string;
+  OIDC_AUDIENCE?: string;
+  OIDC_JWKS_URL?: string;
+  OIDC_JWKS_TTL_SECONDS?: string;
+  OIDC_CLOCK_TOLERANCE_SECONDS?: string;
+  OIDC_JWKS_RATE_LIMIT?: string;
   PROFILE?: "cloudflare" | "selfhosted";
   STORE_KIND?: "sqlite" | "postgres";
 };
-export type Principal = {kind:"human"|"service"; id:string; workspace_id:string; organization_id:string; role:string; email?:string; scopes?:string[]};
+export type Principal = {kind:"human"|"service"; id:string; workspace_id:string; organization_id:string; role:string; email?:string; issuer?:string; scopes?:string[]};
 export type Vars = {Bindings:Env; Variables:{principal:Principal; requestId:string}};
