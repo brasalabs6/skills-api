@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env, Vars } from "./types.ts";
 import assets from "./server/assets.ts";
+import hub from "./server/hub/index.ts";
 import { authenticate, p } from "./server/auth.ts";
 import { ApiError, assertSameOrigin, aud, dbError, decrypt, encrypt, json, parse, requireHuman, sha256, uid } from "./server/core.ts";
 import { sweep, processEvent } from "./server/async.ts";
@@ -15,13 +16,16 @@ app.onError((e,c)=>{
 app.use("*",async(c,next)=>{c.set("requestId",crypto.randomUUID());c.header("x-content-type-options","nosniff");c.header("referrer-policy","no-referrer");c.header("cache-control","no-store");await next();});
 app.get("/healthz",c=>c.json({status:"ok",service:"skills-api"}));
 app.get("/readyz",async c=>{
+  const profile=c.env.PROFILE??"cloudflare";
   const checks:Record<string,unknown>={};
   let ready=true;
   try{await c.env.DB.prepare("SELECT 1 AS ok").first();checks.database="ok";}catch{checks.database="unavailable";ready=false;}
   try{await c.env.ASSETS.head("__readyz_probe__");checks.storage="ok";}catch{checks.storage="unavailable";ready=false;}
   try{const row=await c.env.DB.prepare("SELECT COUNT(*) AS count FROM schema_migrations").first<{count:number}>();checks.migrations=Number(row?.count??0);}catch{checks.migrations=null;}
   checks.store=c.env.STORE_KIND??"d1";
-  return c.json({status:ready?"ready":"not_ready",profile:c.env.PROFILE??"cloudflare",checks},ready?200:503);
+  checks.ui=profile==="selfhosted"?await c.env.UI.ready(): "n/a";
+  if(checks.ui==="missing")ready=false;
+  return c.json({status:ready?"ready":"not_ready",profile,checks},ready?200:503);
 });
 app.use("/v1/*",async(c,next)=>{assertSameOrigin(c.req.raw);await next();});
 app.use("/v1/*",authenticate);
@@ -121,6 +125,7 @@ app.get("/v1/webhook-deliveries",async c=>{
  const o=await c.env.DB.prepare("SELECT d.id,d.event_id,d.status,d.attempts,d.delivered_at,d.last_response_code,e.url FROM webhook_deliveries d JOIN webhook_endpoints e ON d.endpoint_id=e.id WHERE e.workspace_id=? ORDER BY d.next_attempt_at DESC LIMIT 100").bind(who.workspace_id).all();
  return c.json({items:o.results});
 });
+app.route("/v1/hub",hub);
 app.route("/v1",assets);
 export default {
   fetch(request:Request,env:Env,ctx:ExecutionContext){return app.fetch(request,env,ctx);},

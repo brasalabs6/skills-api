@@ -1,9 +1,10 @@
 openapi: 3.0.3
 info:
   title: Prompt & Skill Registry API
-  version: 0.3.0
+  version: 0.4.0
   description: |
-    Contrato REST v1 do catálogo versionado de prompts e skills (CHG-003).
+    Contrato REST v1 do catálogo versionado de prompts e skills (CHG-003) e da
+    superfície de consumo Hub `/v1/hub/*` (CHG-005).
 
     Alinhado à implementação real (`src/worker.ts`, `src/server/assets.ts`,
     `src/server/importexport.ts`). Perfis: Cloudflare (Worker + D1 + R2 + Queues +
@@ -1769,6 +1770,189 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
+  /v1/hub/catalog:
+    get:
+      operationId: hub_catalog
+      summary: Catálogo paginado para o gateway Hub (leitura; nunca executa skill)
+      description: |
+        Listagem determinística (`updated_at DESC, id ASC`) com paginação por
+        `cursor` opaco. Consumível por humano autenticado ou service token com
+        escopo `asset:resolve`. Nunca executa ferramentas ou skills.
+      tags:
+      - Hub
+      parameters:
+      - name: kind
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - prompt
+          - skill
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 30
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HubCatalog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/hub/assets/{stableId}:
+    get:
+      operationId: hub_asset
+      summary: Metadados, versões (com revoked/is_latest) e aliases por stable_id
+      tags:
+      - Hub
+      parameters:
+      - name: stableId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HubAsset'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/hub/resolve:
+    post:
+      operationId: hub_resolve
+      summary: Resolve por stable_id + ref XOR (version|version_id|alias) com digest headers
+      description: |
+        Mesma semântica do resolve existente, indexado por `stable_id`.
+        Revogada → 410 `version_revoked`; digest divergente → 409 `digest_mismatch`;
+        cross-tenant → 404 `asset_not_found`. Nunca executa ferramentas.
+      tags:
+      - Hub
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HubResolveRequest'
+      responses:
+        '200':
+          description: OK (headers x-content-digest, x-version-id, x-stable-id, x-version)
+          headers:
+            x-content-digest:
+              schema:
+                type: string
+              description: sha256:<hex> do definition_json canônico
+            x-version-id:
+              schema:
+                type: string
+            x-stable-id:
+              schema:
+                type: string
+            x-version:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HubResolveResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/hub/download/{stableId}:
+    get:
+      operationId: hub_download
+      summary: Download do definition_json canônico por stable_id (version|version_id|alias XOR)
+      tags:
+      - Hub
+      parameters:
+      - name: stableId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: version
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      - name: version_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: alias
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - staging
+          - production
+      responses:
+        '200':
+          description: OK (headers x-content-digest, x-version-id, x-stable-id, x-version)
+          headers:
+            x-content-digest:
+              schema:
+                type: string
+              description: sha256:<hex> do definition_json canônico
+            x-version-id:
+              schema:
+                type: string
+            x-stable-id:
+              schema:
+                type: string
+            x-version:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Definition'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '422':
+          $ref: '#/components/responses/ValidationError'
 components:
   securitySchemes:
     BearerAuth:
@@ -1907,6 +2091,252 @@ components:
             migrations:
               type: integer
               nullable: true
+            ui:
+              type: string
+              enum:
+              - ok
+              - missing
+              - n/a
+              description: UI estática servida no perfil selfhosted; n/a no perfil Cloudflare
+    HubAlias:
+      type: object
+      properties:
+        version:
+          type: integer
+        version_id:
+          type: string
+        content_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+        revision:
+          type: integer
+        action:
+          type: string
+        reason:
+          type: string
+          nullable: true
+        moved_at:
+          type: string
+    HubRevokedVersion:
+      type: object
+      properties:
+        version:
+          type: integer
+        version_id:
+          type: string
+        reason:
+          type: string
+        revoked_at:
+          type: string
+    HubCatalogItem:
+      type: object
+      required:
+      - stable_id
+      - name
+      - type
+      - latest_version
+      - latest_version_id
+      - latest_content_digest
+      - aliases
+      properties:
+        stable_id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+          - prompt
+          - skill
+        title:
+          type: string
+        description:
+          type: string
+        sharing_scope:
+          type: string
+        latest_version:
+          type: integer
+        latest_version_id:
+          type: string
+          nullable: true
+        latest_content_digest:
+          type: string
+          nullable: true
+          pattern: ^sha256:[0-9a-f]{64}$
+        aliases:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/HubAlias'
+        revoked_versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/HubRevokedVersion'
+        updated_at:
+          type: string
+    HubCatalog:
+      type: object
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/HubCatalogItem'
+        next_cursor:
+          type: string
+          nullable: true
+    HubVersion:
+      type: object
+      required:
+      - version
+      - version_id
+      - content_digest
+      - is_latest
+      - revoked
+      properties:
+        version:
+          type: integer
+        version_id:
+          type: string
+        content_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+        definition_hash:
+          type: string
+        notes:
+          type: string
+        created_at:
+          type: string
+        is_latest:
+          type: boolean
+        revoked:
+          type: boolean
+    HubAsset:
+      type: object
+      required:
+      - stable_id
+      - name
+      - type
+      - versions
+      - aliases
+      properties:
+        stable_id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+          - prompt
+          - skill
+        title:
+          type: string
+        description:
+          type: string
+        sharing_scope:
+          type: string
+        status:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        latest_version:
+          type: integer
+        latest_version_id:
+          type: string
+          nullable: true
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/HubVersion'
+        aliases:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/HubAlias'
+    HubResolveRef:
+      oneOf:
+      - type: object
+        required:
+        - version
+        properties:
+          version:
+            type: integer
+            minimum: 1
+      - type: object
+        required:
+        - version_id
+        properties:
+          version_id:
+            type: string
+      - type: object
+        required:
+        - alias
+        properties:
+          alias:
+            type: string
+            enum:
+            - staging
+            - production
+    HubResolveRequest:
+      type: object
+      required:
+      - stable_id
+      - ref
+      properties:
+        stable_id:
+          type: string
+        ref:
+          $ref: '#/components/schemas/HubResolveRef'
+        variables:
+          type: object
+          additionalProperties: true
+        caller_app:
+          type: string
+        environment:
+          type: string
+    HubResolveResult:
+      type: object
+      required:
+      - stable_id
+      - name
+      - type
+      - requested_ref
+      - version
+      - version_id
+      - content_digest
+      - definition_hash
+      - trace_id
+      - definition
+      properties:
+        stable_id:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+          - prompt
+          - skill
+        requested_ref:
+          type: string
+        version:
+          type: integer
+        version_id:
+          type: string
+        content_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+        definition_hash:
+          type: string
+        rendered_content:
+          type: string
+          description: Prompt somente
+        definition:
+          $ref: '#/components/schemas/Definition'
+        trace_id:
+          type: string
     Principal:
       type: object
       required:

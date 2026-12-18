@@ -4,30 +4,25 @@ import type { Vars } from "../types.ts";
 import { p } from "./auth.ts";
 import { ApiError, aud, canonical, contentDigest, dbError, hydrateSkill, json, limited, normalizeSkill, parse, render, requireHuman, sha256, uid, validateDefinition } from "./core.ts";
 import { exportVersion, importVersion, verifySkillFiles } from "./importexport.ts";
+import { digestHeaders, findAssetBy, getVersion, isRevoked, versionView as versionViewOf } from "./hub/shared.ts";
 const r=new Hono<Vars>();type C=Context<Vars>;
 const type=(c:C):"prompt"|"skill"=>c.req.param("kind")==="prompts"?"prompt":c.req.param("kind")==="skills"?"skill":(()=>{throw new ApiError("asset_not_found",404)})();
 const human=(c:C,roles:string[]=[])=>(requireHuman(p(c),roles),p(c));
 async function asset(c:C,archived=false){
-  const a=p(c), row=await c.env.DB.prepare("SELECT * FROM ai_assets WHERE workspace_id=? AND type=? AND (id=? OR name=?)").bind(a.workspace_id,type(c),c.req.param("id"),c.req.param("id")).first<any>();
-  if(!row||(!archived&&row.status!=="active"))throw new ApiError("asset_not_found",404);
-  if(a.kind==="service" && (row.sharing_scope!=="workspace"||!a.scopes?.includes("asset:resolve")))throw new ApiError("asset_not_found",404);
-  if(a.kind==="human" && row.sharing_scope==="private" && row.created_by!==a.id && row.owner_user_id!==a.id && a.role!=="admin")throw new ApiError("asset_not_found",404);
-  return row;
+  return findAssetBy(c.env,p(c),{type:type(c),idOrName:c.req.param("id")},archived);
 }
 async function ver(c:C,a:any,n:number){
-  const v=Number.isSafeInteger(n)?await c.env.DB.prepare("SELECT * FROM ai_asset_versions WHERE asset_id=? AND version=?").bind(a.id,n).first<any>():null;
-  if(!v)throw new ApiError("version_not_found",404);return v;
+  return getVersion(c.env,a.id,n);
 }
 async function revoked(c:C,assetId:string,version:number){
-  return !!(await c.env.DB.prepare("SELECT version_id FROM ai_asset_version_revocations WHERE asset_id=? AND version=?").bind(assetId,version).first());
+  return isRevoked(c.env,assetId,version);
 }
 async function verifyDigest(v:any){
   if(!v.content_digest || v.content_digest!==await contentDigest(String(v.definition_json)))throw new ApiError("digest_mismatch",409,{version:v.version});
   return v;
 }
 async function versionView(c:C,v:any){
-  const latest=await c.env.DB.prepare("SELECT version_id FROM ai_asset_latest WHERE asset_id=?").bind(v.asset_id).first<any>();
-  return {version:v.version,version_id:v.version_id,stable_id:v.asset_id,content_digest:v.content_digest,definition_hash:v.definition_hash,notes:v.notes,created_at:v.created_at,is_latest:!!latest&&latest.version_id===v.version_id,revoked:await revoked(c,v.asset_id,v.version)};
+  return versionViewOf(c.env,v);
 }
 async function revision(c:C,a:any,b:any){
   const who=human(c,["editor","publisher","admin"]);validateDefinition(a.type,b.definition);
@@ -145,7 +140,7 @@ r.get("/:kind/:id/download",async c=>{
   if(await revoked(c,a.id,v.version))throw new ApiError("version_revoked",410,{version:v.version});
   await verifyDigest(v);
   if(a.type==="skill")await verifySkillFiles(c.env,a.id,v.version,parse<any>(v.definition_json,{}));
-  return new Response(String(v.definition_json),{status:200,headers:{"content-type":"application/json; charset=utf-8","x-content-digest":v.content_digest,"x-version-id":v.version_id,"x-stable-id":a.id,"x-version":String(v.version)}});
+  return new Response(String(v.definition_json),{status:200,headers:{"content-type":"application/json; charset=utf-8",...digestHeaders(a,v)}});
 });
 r.get("/:kind/:id/diff",async c=>{
  const a=await asset(c,true);human(c);const x=await ver(c,a,Number(c.req.query("from"))),y=await ver(c,a,Number(c.req.query("to")));

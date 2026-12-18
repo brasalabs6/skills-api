@@ -9,6 +9,7 @@ import { SqliteD1 } from "../../src/selfhosted/sqlite-d1.ts";
 import { PgStore } from "../../src/selfhosted/pg-store.ts";
 import { applyPostgresMigrations } from "../../src/selfhosted/pg-migrate.ts";
 import { FsBucket } from "../../src/selfhosted/fs-bucket.ts";
+import { StaticUi } from "../../src/selfhosted/static-ui.ts";
 import { applyMigrations } from "../../src/selfhosted/migrate.ts";
 import { processEvent, sweep } from "../../src/server/async.ts";
 import pg from "pg";
@@ -22,6 +23,7 @@ const port = Number(process.env.PORT ?? 8787);
 const host = process.env.HOST ?? "127.0.0.1";
 const dbPath = process.env.SKILLS_DB_PATH ?? resolve(repoRoot, "data/skills.sqlite");
 const assetsDir = process.env.SKILLS_ASSETS_DIR ?? resolve(repoRoot, "data/assets");
+const uiDir = process.env.SKILLS_UI_DIR ?? resolve(repoRoot, "dist/client");
 const storeKind = (process.env.SKILLS_STORE ?? "sqlite").trim().toLowerCase();
 const sweepIntervalMs = Math.max(50, Number(process.env.SELFHOSTED_SWEEP_INTERVAL_MS ?? 1000) || 1000);
 
@@ -62,6 +64,7 @@ if (storeKind === "postgres") {
 }
 
 const assets = new FsBucket(assetsDir);
+const ui = new StaticUi(uiDir);
 
 let sweepRunning: Promise<void> | null = null;
 const runSweep = (): Promise<void> => {
@@ -79,6 +82,7 @@ const runSweep = (): Promise<void> => {
 const env = {
   DB: db,
   ASSETS: assets as unknown as Env["ASSETS"],
+  UI: ui,
   AI: {
     run: async () => {
       throw new Error("ai_unavailable_in_selfhosted_profile");
@@ -132,7 +136,10 @@ const server = createServer(async (req, res) => {
       if (chunks.length) body = new Uint8Array(Buffer.concat(chunks));
     }
     const request = new Request(url, { method, headers, body });
-    const response = await app.fetch(request, env, {} as ExecutionContext);
+    const pathname = url.pathname;
+    const isApiRoute = pathname === "/healthz" || pathname === "/readyz" || pathname === "/mcp" || pathname.startsWith("/v1/") || pathname === "/v1";
+    const uiResponse = isApiRoute || (method !== "GET" && method !== "HEAD") ? null : await ui.serve(pathname);
+    const response = uiResponse ?? (await app.fetch(request, env, {} as ExecutionContext));
     res.statusCode = response.status;
     response.headers.forEach((value, key) => res.setHeader(key, value));
     const buffer = Buffer.from(await response.arrayBuffer());
@@ -155,6 +162,7 @@ server.listen(port, host, () => {
       port: actualPort,
       store: storeKind,
       migrations: migrationsApplied,
+      ui_dir: uiDir,
       sweep_interval_ms: sweepIntervalMs,
     }),
   );

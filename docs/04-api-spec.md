@@ -20,7 +20,7 @@ O contrato normativo é `contracts/openapi.yaml` (v0.3.0, CHG-003), alinhado à 
 | Método | Rota | Quem | Ação |
 |---|---|---|---|
 | GET | `/healthz` | interno/infra | liveness; não vaza metadata |
-| GET | `/readyz` | interno/infra | readiness com `database`, `storage`, `migrations` e `profile` |
+| GET | `/readyz` | interno/infra | readiness por perfil com `database`, `storage`, `migrations`, `profile` e `ui` (`ok`/`missing` no self-hosted; `n/a` no Cloudflare) |
 | GET | `/v1/me` | autenticado | principal (kind, role, workspace, scopes) |
 | GET | `/v1/audit-logs` | publisher/admin | eventos de auditoria do workspace |
 | GET | `/v1/executions` | humano | traces de resolução do workspace |
@@ -94,6 +94,19 @@ Para Skill, `definition` é o pacote completo hidratado (`assets` com `text_cont
 **Reportar execução** (service token `execution:report`): `POST /v1/executions/{traceId}` com `{"status":"success","model":"model-name","latency_ms":340,"input_hash":"<sha256>","output_hash":"<sha256>"}`. O `traceId` vem do campo `trace_id` do resolve. Trace inexistente, de outro workspace ou já reportado → `404 execution_not_found`.
 
 **Webhook:** corpo `{id,event,workspace_id,asset_id,type,name,alias,version,occurred_at}`; cabeçalhos `X-Registry-Event-Id`, `X-Registry-Timestamp`, `X-Registry-Signature: v1=<hex hmac sha256>`. Assinar `timestamp + '.' + rawBody`, proteger replay e idempotência no receptor.
+
+## Superfície Hub (`/v1/hub/*`, CHG-005)
+
+Rotas de **consumo pelo gateway `mcp-registry`** (DP-02: Hub Executor = `mcp-registry` + `skills-api`). Autenticadas como qualquer rota `/v1/*`; humano com papel ou service token com escopo `asset:resolve`; escopo por workspace. **Nenhuma rota executa skill ou ferramenta** — são catálogo, resolução e download.
+
+| Método | Rota | Quem | Ação |
+|---|---|---|---|
+| GET | `/v1/hub/catalog?kind=prompt\|skill&limit=&cursor=` | humano ou service `asset:resolve` | listagem paginada determinística (`updated_at DESC, id ASC`) com `stable_id`, `name`, `type`, `latest_version`, `latest_version_id`, `latest_content_digest`, `aliases` (`staging`/`production` com versão+digest) e `revoked_versions` |
+| GET | `/v1/hub/assets/{stableId}` | humano ou service `asset:resolve` | metadados + `versions` (`version_id`, `content_digest`, `is_latest`, `revoked`) + `aliases` |
+| POST | `/v1/hub/resolve` | humano ou service `asset:resolve` | body `{stable_id, ref: {version?\|version_id?\|alias?}}` (XOR) → `stable_id`, `version`, `version_id`, `content_digest`, `definition_hash`, `definition` (skill hidratado), `trace_id` + headers `x-content-digest`, `x-version-id`, `x-stable-id`, `x-version` |
+| GET | `/v1/hub/download/{stableId}?version=\|version_id=\|alias=` | humano ou service `asset:resolve` | bytes do `definition_json` canônico + headers de digest |
+
+Semântica de erro idêntica ao resolve/download existente: versão revogada → `410 version_revoked`; digest divergente → `409 digest_mismatch`; cross-tenant ou asset ausente → `404 asset_not_found`; service token sem `asset:resolve` → `403 permission_denied`; `ref` sem exatamente um de `version`/`version_id`/`alias` → `422 validation_error`. `cursor` é opaco (base64url de `{u,i}`); `next_cursor` é `null` na última página. Schemas em `contracts/openapi.yaml` (`HubCatalog`, `HubAsset`, `HubResolveRequest`, `HubResolveResult`).
 
 ## Validação
 

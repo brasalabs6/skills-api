@@ -1,0 +1,70 @@
+# GREEN candidate evidence — CHG-005 on worktree work/hub-skills-boot (base 91a6a70894510fb8adc52432322d2aaeb4bddb4d)
+# Generated: 2026-12-18
+# commands:
+#   npx tsc --noEmit -> 0
+#   npm run build -> 0 (dist/client + dist/skills_api)
+#   npx vitest run -> 7 passed | 1 skipped (8 files), 67 passed | 11 skipped (78 tests)
+#   python3 tests/sqlite_schema_smoke.py -> 0
+#   npx wrangler d1 migrations apply DB --local -> 0
+#   npx wrangler deploy --dry-run -> 0 (DB/ASSETS/EVENT_QUEUE/AI bindings preserved)
+#   python3 tests/acceptance/chg-005/run_oracles.py -> 0 (3 oracles green)
+#   python3 tests/acceptance/chg-005/mutants.py -> 0 (3 mutants killed)
+#   python3 scripts/brasa_verify.py --change CHG-001 --mode integrated -> 0
+#   python3 scripts/brasa_verify.py --change CHG-005 --mode integrated -> 0
+#   HUB_PG_ADMIN_URL=<local disposable PG> npx vitest run tests/boot-ui-hub.test.ts -t PostgreSQL -> 0 (1 passed)
+
+--- run_oracles.py (candidate) ---
+$ python3 tests/acceptance/chg-005/oracles/boot_oracle.py
+PASS boot-root-serves-ui-html: status=200 ct=text/html; charset=utf-8
+PASS boot-asset-js: status=200 ct=text/javascript; charset=utf-8
+PASS boot-asset-css: status=200 ct=text/css; charset=utf-8
+PASS boot-spa-fallback: status=200
+PASS boot-v1-not-intercepted: status=401
+PASS boot-healthz: status=200
+PASS boot-readyz-profile-selfhosted: status=200 body={"status":"ready","profile":"selfhosted","checks":{"database":"ok","storage":"ok","migrations":2,"store":"sqlite","ui":"ok"}}
+PASS boot-missing-ui-503-explicit: status=503 body={"error":{"code":"ui_not_built","message":"ui_not_built","details":{}}}
+PASS boot-missing-ui-api-alive-healthz: status=200
+PASS boot-missing-ui-api-alive-v1: status=401
+PASS boot-missing-ui-readyz-not-ready: status=503 body={"status":"not_ready","profile":"selfhosted","checks":{"database":"ok","storage":"ok","migrations":2,"store":"sqlite","ui":"missing"}}
+PASS probe(boot): 11 checks green
+PASS boot_oracle: self-hosted boot serves UI + API on one host, readyz profile-aware, missing UI fails explicitly
+exit=0
+$ python3 tests/acceptance/chg-005/oracles/hub_oracle.py
+PASS hub-admin-ready: status=200
+PASS hub-prompt-v1-created: status=201
+PASS hub-prompt-v2-created: status=201
+PASS hub-production-promoted: status=200
+PASS hub-skill-created: status=201
+PASS hub-gateway-token-created: status=201
+PASS hub-catalog-lists-asset: status=200 item={"stable_id":"c278b69c-3043-4ed1-8e6a-c1856b25613c","name":"hub-probe-prompt","type":"prompt","title":"Hub Probe Prompt","description":"","sharing_scope":"workspace","latest_version":2,"latest_version_id":"200aae2d-c913-443d-8826-30887ce9bd6e","latest_content_digest":"sha256:ca121ba7618cb2bdfb84d9138bdb0b6cf71f1f8146ae901f3b00f98d7ae26c0e","aliases":{"production":{"version":2,"version_id":"200aae2d-c913-443d-8826-30887ce9bd6e","content_digest":"sha256:ca121ba7618cb2bdfb84d9138bdb0b6cf71f1f8146ae901f3b00f98d7ae26c0e","revision":1,"action":"publish","reason":"hub probe publish","moved_at":"2026-12-18 11:03:27"}},"revoked_versions":[],"updated_at":"2026-12-18 11:03:27"}
+PASS hub-catalog-kind-filter: types=prompt
+PASS hub-catalog-pagination-deterministic: p1=752e6eb5-64fc-450a-b528-4dacb02ceb9b p2=c278b69c-3043-4ed1-8e6a-c1856b25613c
+PASS hub-asset-metadata: status=200
+PASS hub-resolve-alias-production: status=200
+PASS hub-resolve-digest-headers: headers={"cache-control":"no-store","connection":"keep-alive","content-length":"550","content-type":"application/json","date":"Fri, 18 Dec 2026 11:03:28 GMT","keep-alive":"timeout=5","referrer-policy":"no-referrer","x-content-digest":"sha256:ca121ba7618cb2bdfb84d9138bdb0b6cf71f1f8146ae901f3b00f98d7ae26c0e","x-content-type-options":"nosniff","x-stable-id":"c278b69c-3043-4ed1-8e6a-c1856b25613c","x-version":"2","x-version-id":"200aae2d-c913-443d-8826-30887ce9bd6e"}
+PASS hub-resolve-by-version-id: status=200
+PASS hub-resolve-ref-xor-422: status=422
+PASS hub-resolve-skill-hydrated: status=200
+PASS hub-download-bytes-and-digest: status=200 digest=sha256:ca121ba7618cb2bdfb84d9138bdb0b6cf71f1f8146ae901f3b00f98d7ae26c0e
+PASS hub-download-by-alias: status=200
+PASS hub-download-ref-xor-422: status=422
+PASS hub-revoke-v2: status=201
+PASS hub-resolve-revoked-410: status=410
+PASS hub-download-revoked-410: status=410
+PASS hub-asset-reflects-revoked: status=200
+PASS hub-scope-missing-403: catalog=403 resolve=403
+PASS hub-unauthenticated-401: status=401
+PASS hub-cross-tenant-404: asset=404 resolve=404 download=404
+PASS hub-missing-stable-id-404: status=404
+PASS probe(hub): 26 checks green
+PASS hub_oracle: /v1/hub catalog/asset/resolve/download with digest headers, revocation 410, cross-tenant 404 and scope 403
+exit=0
+$ python3 tests/acceptance/chg-005/oracles/profile_oracle.py
+PASS profile-boot-without-cloudflare-env: status=200 body={"status":"ready","profile":"selfhosted","checks":{"database":"ok","storage":"ok","migrations":2,"store":"sqlite","ui":"ok"}}
+PASS profile-ui-served-same-host: status=200
+PASS profile-api-same-host: status=401
+PASS probe(profile): 3 checks green
+PASS profile_oracle: self-hosted boot has zero Cloudflare dependencies and readyz distinguishes profiles
+exit=0
+PASS run_oracles: 3 oracles green
+exit=0

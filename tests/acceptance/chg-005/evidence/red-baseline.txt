@@ -1,0 +1,36 @@
+# RED baseline evidence — CHG-005 oracles against clean checkout of base 91a6a70894510fb8adc52432322d2aaeb4bddb4d
+# Generated: 2026-12-18
+# Command: git archive 91a6a70 | tar -x -C /tmp/skills-chg005-red
+# Note: boot_oracle, hub_oracle and profile_oracle are RED on the base:
+#   - self-hosted boot does not serve the React UI (/ -> 404; no SKILLS_UI_DIR/dist/client/ui_not_built)
+#   - /readyz does not distinguish per-profile dependencies (no checks.ui)
+#   - /v1/hub/* consumption surface is absent (no src/server/hub/)
+
+## run_oracles.py against base 91a6a70
+$ BRASA_ORACLE_ROOT=/tmp/skills-chg005-red python3 tests/acceptance/chg-005/run_oracles.py
+$ python3 tests/acceptance/chg-005/oracles/boot_oracle.py
+FAIL boot_oracle: 6 problem(s)
+FAIL main.ts does not expose SKILLS_UI_DIR
+FAIL main.ts does not default the UI dir to dist/client
+FAIL main.ts does not serve the static UI
+FAIL main.ts does not exclude /v1/* from UI interception
+FAIL main.ts does not exclude /readyz from UI interception
+FAIL static UI adapter does not return explicit ui_not_built when the UI is missing
+exit=1
+$ python3 tests/acceptance/chg-005/oracles/hub_oracle.py
+FAIL hub_oracle: missing src/server/hub/index.ts
+exit=1
+$ python3 tests/acceptance/chg-005/oracles/profile_oracle.py
+FAIL profile_oracle: 2 problem(s)
+FAIL worker.ts readyz does not report ui per profile (ok/missing selfhosted, n/a cloudflare)
+FAIL worker.ts readyz does not resolve the profile
+exit=1
+FAIL run_oracles: boot_oracle.py, hub_oracle.py, profile_oracle.py
+
+## behavioral probe on base 91a6a70 (real Node entrypoint + SQLite)
+GET / -> 404 404 Not Found
+GET /prompts -> 404 404 Not Found
+GET /readyz -> 200 {"status":"ready","profile":"selfhosted","checks":{"database":"ok","storage":"ok","migrations":2,"store":"sqlite"}}
+GET /v1/hub/catalog (admin) -> 404 {"error":{"code":"asset_not_found","message":"asset_not_found","details":{}}}
+GET /v1/hub/assets/x (admin) -> 404 404 Not Found
+POST /v1/hub/resolve (admin) -> 404 404 Not Found

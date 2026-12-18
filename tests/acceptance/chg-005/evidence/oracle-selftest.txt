@@ -1,0 +1,61 @@
+# CHG-005 oracle selftest (mutation control) — worktree work/hub-skills-boot
+# Generated: 2026-12-18
+
+## mutants.py
+$ python3 tests/acceptance/chg-005/mutants.py
+--- mutant ui-service-removed -> boot_oracle.py must fail
+FAIL boot-root-serves-ui-html: status=404 ct=text/plain; charset=UTF-8
+FAIL boot-asset-js: status=404 ct=text/plain; charset=UTF-8
+FAIL boot-asset-css: status=404 ct=text/plain; charset=UTF-8
+FAIL boot-spa-fallback: status=404
+PASS boot-v1-not-intercepted: status=401
+PASS boot-healthz: status=200
+PASS boot-readyz-profile-selfhosted: status=200 body={"status":"ready","profile":"selfhosted","checks":{"database":"ok","storage":"ok","migrations":2,"store":"sqlite","ui":"ok"}}
+FAIL boot-missing-ui-503-explicit: status=404 body=404 Not Found
+PASS boot-missing-ui-api-alive-healthz: status=200
+PASS boot-missing-ui-api-alive-v1: status=401
+PASS boot-missing-ui-readyz-not-ready: status=503 body={"status":"not_ready","profile":"selfhosted","checks":{"database":"ok","storage":"ok","migrations":2,"store":"sqlite","ui":"missing"}}
+FAIL probe(boot): 5 check(s) failed
+FAIL boot_oracle: 1 problem(s)
+FAIL behavioral probe(boot) exited 1
+oracle exit=1
+mutant killed: ui-service-removed
+--- mutant hub-resolve-route-removed -> hub_oracle.py must fail
+FAIL hub_oracle: 1 problem(s)
+FAIL hub/index.ts missing route declaration: r.post("/resolve"
+oracle exit=1
+mutant killed: hub-resolve-route-removed
+--- mutant hub-digest-headers-removed -> hub_oracle.py must fail
+PASS hub-admin-ready: status=200
+PASS hub-prompt-v1-created: status=201
+PASS hub-prompt-v2-created: status=201
+PASS hub-production-promoted: status=200
+PASS hub-skill-created: status=201
+PASS hub-gateway-token-created: status=201
+PASS hub-catalog-lists-asset: status=200 item={"stable_id":"3f818848-1ce5-4e1a-9f31-f436453927fc","name":"hub-probe-prompt","type":"prompt","title":"Hub Probe Prompt","description":"","sharing_scope":"workspace","latest_version":2,"latest_version_id":"7ce3c447-f1e3-4afa-9f4e-cbc1aa14d805","latest_content_digest":"sha256:ca121ba7618cb2bdfb84d9138bdb0b6cf71f1f8146ae901f3b00f98d7ae26c0e","aliases":{"production":{"version":2,"version_id":"7ce3c447-f1e3-4afa-9f4e-cbc1aa14d805","content_digest":"sha256:ca121ba7618cb2bdfb84d9138bdb0b6cf71f1f8146ae901f3b00f98d7ae26c0e","revision":1,"action":"publish","reason":"hub probe publish","moved_at":"2026-12-18 11:03:22"}},"revoked_versions":[],"updated_at":"2026-12-18 11:03:22"}
+PASS hub-catalog-kind-filter: types=prompt
+PASS hub-catalog-pagination-deterministic: p1=3f818848-1ce5-4e1a-9f31-f436453927fc p2=8994828b-b050-4399-9509-c4d960b8ac46
+PASS hub-asset-metadata: status=200
+PASS hub-resolve-alias-production: status=200
+FAIL hub-resolve-digest-headers: headers={"cache-control":"no-store","connection":"keep-alive","content-length":"550","content-type":"application/json","date":"Fri, 18 Dec 2026 11:03:22 GMT","keep-alive":"timeout=5","referrer-policy":"no-referrer","x-content-type-options":"nosniff"}
+FAIL hub-resolve-by-version-id: status=200
+PASS hub-resolve-ref-xor-422: status=422
+PASS hub-resolve-skill-hydrated: status=200
+FAIL hub-download-bytes-and-digest: status=200 digest=null
+FAIL hub-download-by-alias: status=200
+PASS hub-download-ref-xor-422: status=422
+PASS hub-revoke-v2: status=201
+PASS hub-resolve-revoked-410: status=410
+PASS hub-download-revoked-410: status=410
+PASS hub-asset-reflects-revoked: status=200
+PASS hub-scope-missing-403: catalog=403 resolve=403
+PASS hub-unauthenticated-401: status=401
+PASS hub-cross-tenant-404: asset=404 resolve=404 download=404
+PASS hub-missing-stable-id-404: status=404
+FAIL probe(hub): 4 check(s) failed
+FAIL hub_oracle: 1 problem(s)
+FAIL behavioral probe(hub) exited 1
+oracle exit=1
+mutant killed: hub-digest-headers-removed
+PASS mutants: 3 mutants killed
+exit=0

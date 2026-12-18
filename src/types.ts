@@ -1,8 +1,14 @@
 import type { Store } from "./server/store/port.ts";
 
+export type UiPort = {
+  ready(): Promise<"ok" | "missing">;
+  serve(pathname: string): Promise<Response | null>;
+};
+
 export type Env = {
   DB: Store;
   ASSETS: R2Bucket;
+  UI: UiPort;
   AI: Ai;
   EVENT_QUEUE: Queue<{event_id:string}>;
   APP_ENV: string;
