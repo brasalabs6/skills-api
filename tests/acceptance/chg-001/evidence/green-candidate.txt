@@ -40,7 +40,7 @@ exit=0
 
  ⛅️ wrangler 4.176.0
 ────────────────────
-Resource location: local 
+Resource location: local
 
 Use --remote if you want to access the remote instance.
 
@@ -49,13 +49,13 @@ exit=0
 
 --- npx wrangler deploy --dry-run ---
 Your Worker has access to the following bindings:
-Binding                                                      Resource                  
-env.EVENT_QUEUE (skills-registry-events)                     Queue                     
-env.DB (skills-registry)                                     D1 Database               
-env.ASSETS (skills-registry-assets)                          R2 Bucket                 
-env.AI                                                       AI                        
-env.APP_ENV ("development")                                  Environment Variable      
-env.AI_MODEL ("@cf/meta/llama-3.1-8b-instruct-fast")         Environment Variable      
+Binding                                                      Resource
+env.EVENT_QUEUE (skills-registry-events)                     Queue
+env.DB (skills-registry)                                     D1 Database
+env.ASSETS (skills-registry-assets)                          R2 Bucket
+env.AI                                                       AI
+env.APP_ENV ("development")                                  Environment Variable
+env.AI_MODEL ("@cf/meta/llama-3.1-8b-instruct-fast")         Environment Variable
 
 --dry-run: exiting now.
 exit=0
