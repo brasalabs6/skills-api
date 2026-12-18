@@ -8,14 +8,15 @@
     "review"
   ],
   "notes": "v1 ilustrativa sem contrato de verdade.",
+  "definition_hash": "80f71dc13d4091e961025573863c3450bf3f43b834977d2da80f79dd8c0cfb97",
+  "content_digest": "sha256:80f71dc13d4091e961025573863c3450bf3f43b834977d2da80f79dd8c0cfb97",
   "definition": {
     "description": "Use para organizar uma revisão de cláusulas de renovação, rescisão e responsabilidade.",
     "body": "Leia o contrato. Use checklist.md. Liste apenas informações explicitamente presentes. Não invente cláusulas ausentes.",
     "assets": {
       "checklist.md": {
         "text_content": "- Renovação\n- Rescisão\n- Limite de responsabilidade",
-        "is_executable": false,
-        "content_hash": "c5c278d2fcd9a05fb211a885ffa14da582367758e47560c9db6fff91d1d920e1"
+        "is_executable": false
       }
     },
     "allowed_tools": [],

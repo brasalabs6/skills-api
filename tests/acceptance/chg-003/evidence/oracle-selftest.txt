@@ -1,0 +1,57 @@
+=== CHG-003 oracle selftest (mutation control) ===
+candidate branch: work/hub-skills-contract
+
+--- mutant x1-legacy-execution-scope -> openapi_oracle.py must fail
+FAIL openapi_oracle: OpenAPI scope enum must be exactly ['asset:resolve', 'execution:report'], found ['asset:resolve', 'executions:create']
+oracle exit=1
+mutant killed: x1-legacy-execution-scope
+--- mutant x2-legacy-resolve-scope -> openapi_oracle.py must fail
+FAIL openapi_oracle: OpenAPI scope enum must be exactly ['asset:resolve', 'execution:report'], found ['execution:report', 'resolve']
+oracle exit=1
+mutant killed: x2-legacy-resolve-scope
+--- mutant x3-post-executions-no-trace -> openapi_oracle.py must fail
+FAIL openapi_oracle: OpenAPI declares paths/methods not served by the app: POST /v1/executions
+oracle exit=1
+mutant killed: x3-post-executions-no-trace
+--- mutant x4-phantom-workspace-id -> schema_oracle.py must fail
+FAIL schema_oracle: reference columns differ for version_write_guards: missing=[] extra=['workspace_id']
+oracle exit=1
+mutant killed: x4-phantom-workspace-id
+--- mutant x5-missing-idempotency-keys -> schema_oracle.py must fail
+FAIL schema_oracle: reference tables differ from migrations: missing=['idempotency_keys'] extra=[]
+oracle exit=1
+mutant killed: x5-missing-idempotency-keys
+--- mutant x6-dead-skill-files-read -> openapi_oracle.py must fail
+FAIL openapi_oracle: src writes skill_files but never reads it (X6 dead write)
+oracle exit=1
+mutant killed: x6-dead-skill-files-read
+--- mutant x7-v1-health-ghost -> openapi_oracle.py must fail
+FAIL openapi_oracle: OpenAPI declares paths/methods not served by the app: GET /v1/health
+oracle exit=1
+mutant killed: x7-v1-health-ghost
+--- mutant x8-legacy-service-tokens-path -> openapi_oracle.py must fail
+FAIL openapi_oracle: OpenAPI declares paths/methods not served by the app: POST /v1/service-tokens
+oracle exit=1
+mutant killed: x8-legacy-service-tokens-path
+--- mutant x9-ghost-test-runs -> openapi_oracle.py must fail
+FAIL openapi_oracle: OpenAPI declares paths/methods not served by the app: POST /v1/skills/{id_or_name}/test-runs
+oracle exit=1
+mutant killed: x9-ghost-test-runs
+--- mutant x10-legacy-content-hash -> examples_oracle.py must fail
+FAIL examples_oracle: examples/skill.json still contains legacy content_hash
+oracle exit=1
+mutant killed: x10-legacy-content-hash
+--- mutant x11-missing-reference-table -> schema_oracle.py must fail
+FAIL schema_oracle: reference tables differ from migrations: missing=['ai_asset_latest'] extra=[]
+oracle exit=1
+mutant killed: x11-missing-reference-table
+--- mutant digest-bytes-not-declared -> openapi_oracle.py must fail
+FAIL openapi_oracle: OpenAPI does not declare content_digest bytes contract token: 'canonical'
+oracle exit=1
+mutant killed: digest-bytes-not-declared
+--- mutant example-digest-mismatch -> examples_oracle.py must fail
+FAIL examples_oracle: examples/prompt.json content_digest does not match canonical definition: declared=sha256:0000000000000000000000000000000000000000000000000000000000000000 computed=sha256:abf0ca73af8a8e2c618c147e4f707c9db6d1599ceae409952db19718c28ef20c
+oracle exit=1
+mutant killed: example-digest-mismatch
+PASS mutants: 13 mutants killed
+exit=0

@@ -5,6 +5,8 @@
   "sharing_scope": "private",
   "tags": ["example", "support"],
   "notes": "Versão inicial demonstrativa.",
+  "definition_hash": "abf0ca73af8a8e2c618c147e4f707c9db6d1599ceae409952db19718c28ef20c",
+  "content_digest": "sha256:abf0ca73af8a8e2c618c147e4f707c9db6d1599ceae409952db19718c28ef20c",
   "definition": {
     "content": "Responda a {{customer_name}} sobre {{issue}} de forma clara e curta.",
     "variables": [

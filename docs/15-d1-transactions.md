@@ -7,29 +7,34 @@ D1 é SQLite. As garantias da fonte (versões imutáveis, CAS, rollback, auditor
 ## Criar versão vN sob corrida
 
 ```ts
-// PSEUDOCÓDIGO de integração; ajuste nomes/retornos ao SDK instalado.
 const next = expectedLatest + 1;
 const stmts = [
-  db.prepare(`INSERT INTO version_write_guards(id, asset_id, workspace_id, expected_latest_version)
-    VALUES(?,?,?,?)`).bind(opId, assetId, workspaceId, expectedLatest),
-  db.prepare(`UPDATE ai_assets SET latest_version=?, updated_at=?
-    WHERE id=? AND workspace_id=? AND latest_version=?`)
-    .bind(next, now, assetId, workspaceId, expectedLatest),
-  db.prepare(`INSERT INTO ai_asset_versions(id,asset_id,version,definition_json,definition_hash,notes,created_by,created_at)
-    VALUES(?,?,?,?,?,?,?,?)`)
-    .bind(versionId,assetId,next,canonicalJson,hash,notes,actorId,now),
+  db.prepare(`INSERT INTO version_write_guards(id, asset_id, expected_latest_version)
+    VALUES(?,?,?)`).bind(opId, assetId, expectedLatest),
+  db.prepare(`UPDATE ai_assets SET latest_version=?, updated_at=CURRENT_TIMESTAMP
+    WHERE id=? AND latest_version=?`)
+    .bind(next, assetId, expectedLatest),
+  db.prepare(`INSERT INTO ai_asset_versions(id,asset_id,version,definition_json,definition_hash,notes,created_by,version_id,content_digest)
+    VALUES(?,?,?,?,?,?,?,?,?)`)
+    .bind(versionId,assetId,next,canonicalJson,hash,notes,actorId,versionId,digest),
   db.prepare(`DELETE FROM version_write_guards WHERE id=?`).bind(opId),
 ];
 await db.batch(stmts); // Se precondição falhar, rollback no lote inteiro.
 ```
 
-O trigger `guard_versions_precondition` falha se expectedLatest != actual. O trigger `versions_audit_event` insere audit e outbox na criação. Precisamos provar com concorrência de chamadas simultâneas que uma só vence e outra retorna 409; o erro `UNIQUE(asset_id,definition_hash)` deve levar a reconciliação de dedup por hash, não a vN extra.
+O trigger `version_guard` falha se `expectedLatest != actual` (`version_conflict`). O trigger `version_sequence` exige o guard para `version > 1`. O trigger `version_contract_insert` (migration `0002`) valida `version_id` e `content_digest = 'sha256:' || lower(definition_hash)` com hex minúsculo (`digest_invalid` → 422 `digest_mismatch`). O trigger `version_latest_projection` atualiza a projeção `ai_asset_latest`. O trigger `version_audit` insere audit e outbox na criação. Precisamos provar com concorrência de chamadas simultâneas que uma só vence e outra retorna 409; o erro `UNIQUE(asset_id,definition_hash)` deve levar a reconciliação de dedup por hash, não a vN extra.
+
+`version_write_guards` tem apenas `(id, asset_id, expected_latest_version)` — não existe coluna `workspace_id`; o escopo de workspace é verificado no handler (`asset()`), não no guard.
 
 ## Mover alias de forma atômica
 
-Operar `INSERT ... SELECT` (primeiro alias) e `INSERT ... ON CONFLICT DO UPDATE ... WHERE ai_asset_aliases.revision = ? RETURNING ...` (posteriores). Para primeiro movimento, `expected_current_version=null`; para posteriores, exigir `expected_revision`/`expected_current_version`. Triggers AFTER INSERT/UPDATE geram audit e outbox quando `alias=production`; ambos participantes da mesma transação. Se UPSERT afetar 0 linhas, recarregar revision, retornar 409 e nunca emitir evento.
+Operar `INSERT ... ON CONFLICT(asset_id,alias) DO UPDATE ...` com `alias_write_guards(id, asset_id, alias, expected_revision)`. O primeiro movimento usa `expected_revision=0`; os posteriores exigem a `revision` atual. O trigger `alias_guard` falha com `alias_conflict` se a revisão divergir. Triggers AFTER INSERT/UPDATE (`alias_audit_insert`/`alias_audit_update`) geram audit e outbox quando `alias=production`; ambos participantes da mesma transação. Se o guard falhar, o lote reverte inteiro, retorna 409 e nunca emite evento.
 
-**AVISO obrigatório:** policy/read review/test deve ser revalidada **dentro da mesma transação ou no statement de UPSERT via predicados `EXISTS`** para impedir race do tipo teste marcado como obrigatório após pré-check e antes do commit. Edição de test case incrementa `case_revision` e invalida run anterior.
+**AVISO obrigatório:** policy/read review/test deve ser revalidada **dentro da mesma transação** (triggers `policy_alias_insert`/`policy_alias_update` e `policy_alias_revoked_insert`/`policy_alias_revoked_update`) para impedir race do tipo teste marcado como obrigatório após pré-check e antes do commit. Edição de test case incrementa `case_revision` e invalida run anterior.
+
+## Revogação de versão (migration `0002`)
+
+`POST .../versions/{version}/revoke` insere em `ai_asset_version_revocations(version_id, asset_id, version, reason, revoked_by)` e audita `asset.version_revoked` no mesmo `batch`. Triggers `revocation_immutable_update`/`delete` bloqueiam mutação (`immutable_audit`). Triggers `policy_alias_revoked_insert`/`update` impedem publicar alias apontando versão revogada (`version_revoked`). Resolve/download de versão revogada → 410 `version_revoked`.
 
 ## Outbox/Queue
 
@@ -43,9 +48,11 @@ Operar `INSERT ... SELECT` (primeiro alias) e `INSERT ... ON CONFLICT DO UPDATE 
 
 Ler metadata + alias + versão numa leitura consistente do D1 primário; não usar KV para `production`. Se usar Sessions, escolher `first-primary` para operações críticas. Registrar `resolved_version` exata e hash antes de retornar; o evento de trace não deve alterar qual conteúdo foi resolvido.
 
-## Anexos R2
+## Anexos R2 e `skill_files`
 
 O hash manifesto de R2 é armazenado junto à versão. Depois de escrever blob (fora da transação), verificá-lo. Se INSERT de D1 falhar, R2 pode manter objeto órfão, que será limpo por scanner de órfãos depois da janela de segurança. Nunca deletar objeto presente em qualquer snapshot de versão.
+
+`skill_files(asset_id, version, filename, r2_key, sha256, size_bytes, mime)` é escrito no mesmo `batch` da versão e é lido/verificado em `resolve`, `download` e `export` (`verifySkillFiles` em `src/server/importexport.ts`): divergência entre a tabela e o `definition_json` → 409 `digest_mismatch`.
 
 ## Testes de integridade (G2)
 

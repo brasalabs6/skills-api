@@ -1,1280 +1,100 @@
 openapi: 3.0.3
 info:
   title: Prompt & Skill Registry API
-  version: 0.2.0
-  description: 'Contrato REST preliminar da versão Cloudflare: browser via Cloudflare Access + app RBAC; integração
-    bearer Registry token com Access Service Auth na borda quando habilitado. Não é token Cloudflare API. Conforme
-    docs/05-auth-and-policy.md.'
+  version: 0.3.0
+  description: |
+    Contrato REST v1 do catálogo versionado de prompts e skills (CHG-003).
+
+    Alinhado à implementação real (`src/worker.ts`, `src/server/assets.ts`,
+    `src/server/importexport.ts`). Perfis: Cloudflare (Worker + D1 + R2 + Queues +
+    Workers AI + Access) e self-hosted A03 (Node + SQLite/D1-compatible + FS bucket),
+    com paridade comportamental.
+
+    ## content_digest (norma vinculante)
+    `content_digest` é `sha256:<hex minúsculo de 64 caracteres>` calculado sobre os
+    bytes do JSON canônico (`canonical()`: chaves de objeto ordenadas
+    recursivamente, sem espaços, arrays preservados na ordem) do `definition`
+    normalizado da versão. Para prompts, `definition` é o objeto enviado. Para
+    skills, `definition` é o resultado de `normalizeSkill`: cada asset é
+    substituído por `{r2_key, sha256, size_bytes, is_executable}` (o
+    `text_content` não entra no digest; o conteúdo de cada arquivo é verificado
+    separadamente pelo `sha256` do próprio arquivo em `hydrateSkill`).
+    `definition_hash` é o hex minúsculo sem prefixo; `content_digest` é
+    `"sha256:" + definition_hash`. Digest declarado divergente do computado é
+    rejeitado com `digest_mismatch` (422 na escrita, 409 na leitura/download).
+
+    ## Versionamento imutável
+    `stable_id` = `ai_assets.id` (família); `version_id` = id único da versão
+    imutável; `is_latest` = projeção reconciliável em `ai_asset_latest` (nunca
+    autoridade; reparo por `POST /v1/admin/reconcile-latest`); `revoked` =
+    revogação terminal registrada em `ai_asset_version_revocations`;
+    `deduplicated` = true quando a escrita repetiu um `definition_hash` já
+    existente no asset (nenhuma versão nova é criada).
+
+    ## Autenticação e escopos
+    Humanos: identidade verificada (Cloudflare Access JWT ou JWT HS256 local do
+    perfil self-hosted), papéis `viewer`, `editor`, `publisher`, `admin`.
+    Service tokens (`Authorization: Bearer reg_...`): escopos `asset:resolve`
+    (resolve/download/export de assets `workspace`) e `execution:report`
+    (report de execução em `POST /v1/executions/{traceId}`).
 servers:
-- url: http://localhost:5173
-  description: Local Worker dev (exemplo)
+- url: http://localhost:8787
+  description: Perfil self-hosted local (exemplo)
 - url: https://registry.example.com
   description: Placeholder, não é endpoint ativo; proteger com Cloudflare Access
 security:
 - BearerAuth: []
 paths:
-  /v1/prompts:
+  /healthz:
     get:
-      operationId: list_prompts
-      summary: Listar prompts
-      tags: &id001
-      - Prompts
-      parameters:
-      - name: limit
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: cursor
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: status
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: alias
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: scope
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: owner
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: tag
-        in: query
-        required: false
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssetList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    post:
-      operationId: create_prompt
-      summary: Criar prompt com v1
-      tags: *id001
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AssetCreate'
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VersionCreated'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}:
-    get:
-      operationId: get_prompt
-      summary: Detalhe de prompt
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Asset'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    patch:
-      operationId: update_prompt_metadata
-      summary: Editar metadata de prompt
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AssetMetadataPatch'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Asset'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    delete:
-      operationId: delete_prompt
-      summary: Soft delete de prompt
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/versions:
-    get:
-      operationId: list_prompt_versions
-      summary: Listar snapshots imutáveis
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VersionList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    post:
-      operationId: create_prompt_version
-      summary: Criar snapshot imutável
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VersionCreate'
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VersionCreated'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/versions/{version}:
-    get:
-      operationId: get_prompt_version
-      summary: Obter versão exata
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: version
-        in: path
-        required: true
-        schema:
-          type: integer
-          minimum: 1
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Version'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/diff:
-    get:
-      operationId: get_prompt_diff
-      summary: Comparar duas versões
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: from
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: to
-        in: query
-        required: false
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DiffResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/aliases/{alias}:
-    post:
-      operationId: move_prompt_alias
-      summary: Publicar/promover alias com CAS
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: alias
-        in: path
-        required: true
-        schema:
-          type: string
-          enum:
-          - staging
-          - production
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AliasMoveRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Alias'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/rollback:
-    post:
-      operationId: rollback_prompt
-      summary: Rollback de production para versão anterior
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AliasMoveRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Alias'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/resolve:
-    post:
-      operationId: resolve_prompt
-      summary: Resolver asset por versão ou alias
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ResolveRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResolveResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/test-cases:
-    get:
-      operationId: list_prompt_test_cases
-      summary: Listar test cases
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/TestCase'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    post:
-      operationId: create_prompt_test_case
-      summary: Criar test case
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TestCaseCreate'
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TestCase'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/test-runs:
-    post:
-      operationId: run_prompt_test_case
-      summary: Rodar test case
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TestRunRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TestRun'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/playground:
-    post:
-      operationId: playground_prompt
-      summary: Renderizar/testar manualmente; LLM apenas para Prompt
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PlaygroundRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PlaygroundResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/reviews:
-    post:
-      operationId: create_prompt_review
-      summary: Solicitar review
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ReviewRequest'
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Review'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/prompts/{id_or_name}/reviews/{review_id}/decision:
-    post:
-      operationId: decide_prompt_review
-      summary: Aprovar/rejeitar versão
-      tags: *id001
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: review_id
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ReviewDecision'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Review'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills:
-    get:
-      operationId: list_skills
-      summary: Listar skills
-      tags: &id002
-      - Skills
-      parameters:
-      - name: limit
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: cursor
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: q
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: status
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: alias
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: scope
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: owner
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: tag
-        in: query
-        required: false
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/AssetList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    post:
-      operationId: create_skill
-      summary: Criar skill com v1
-      tags: *id002
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AssetCreate'
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VersionCreated'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}:
-    get:
-      operationId: get_skill
-      summary: Detalhe de skill
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Asset'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    patch:
-      operationId: update_skill_metadata
-      summary: Editar metadata de skill
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AssetMetadataPatch'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Asset'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    delete:
-      operationId: delete_skill
-      summary: Soft delete de skill
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/versions:
-    get:
-      operationId: list_skill_versions
-      summary: Listar snapshots imutáveis
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VersionList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    post:
-      operationId: create_skill_version
-      summary: Criar snapshot imutável
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/VersionCreate'
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/VersionCreated'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/versions/{version}:
-    get:
-      operationId: get_skill_version
-      summary: Obter versão exata
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: version
-        in: path
-        required: true
-        schema:
-          type: integer
-          minimum: 1
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Version'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/diff:
-    get:
-      operationId: get_skill_diff
-      summary: Comparar duas versões
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: from
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: to
-        in: query
-        required: false
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DiffResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/aliases/{alias}:
-    post:
-      operationId: move_skill_alias
-      summary: Publicar/promover alias com CAS
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: alias
-        in: path
-        required: true
-        schema:
-          type: string
-          enum:
-          - staging
-          - production
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AliasMoveRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Alias'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/rollback:
-    post:
-      operationId: rollback_skill
-      summary: Rollback de production para versão anterior
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/AliasMoveRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Alias'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/resolve:
-    post:
-      operationId: resolve_skill
-      summary: Resolver asset por versão ou alias
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ResolveRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ResolveResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/test-cases:
-    get:
-      operationId: list_skill_test_cases
-      summary: Listar test cases
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/TestCase'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    post:
-      operationId: create_skill_test_case
-      summary: Criar test case
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TestCaseCreate'
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TestCase'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/test-runs:
-    post:
-      operationId: run_skill_test_case
-      summary: Rodar test case
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TestRunRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/TestRun'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/playground:
-    post:
-      operationId: playground_skill
-      summary: Renderizar/testar manualmente; LLM apenas para Prompt
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PlaygroundRequest'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PlaygroundResult'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/reviews:
-    post:
-      operationId: create_skill_review
-      summary: Solicitar review
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ReviewRequest'
-      responses:
-        '201':
-          description: Created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Review'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/reviews/{review_id}/decision:
-    post:
-      operationId: decide_skill_review
-      summary: Aprovar/rejeitar versão
-      tags: *id002
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      - name: review_id
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ReviewDecision'
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Review'
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/skills/{id_or_name}/files/validate:
-    post:
-      operationId: validate_skill_attachment
-      summary: Validar arquivo textual de Skill antes de salvar versão
+      operationId: healthz
+      summary: Liveness sem dados sensíveis
       tags:
-      - Skills
-      parameters:
-      - name: id_or_name
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SkillAsset'
+      - Ops
+      security: []
+      responses:
+        '200':
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - status
+                - service
+                properties:
+                  status:
+                    type: string
+                    enum:
+                    - ok
+                  service:
+                    type: string
+  /readyz:
+    get:
+      operationId: readyz
+      summary: Readiness com dependências essenciais (database, storage, migrations)
+      tags:
+      - Ops
+      security: []
+      responses:
+        '200':
+          description: ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Readiness'
+        '503':
+          description: not_ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Readiness'
+  /v1/me:
+    get:
+      operationId: get_me
+      summary: Principal autenticado (humano ou service token)
+      tags:
+      - Access
       responses:
         '200':
           description: OK
@@ -1282,38 +102,19 @@ paths:
             application/json:
               schema:
                 type: object
+                required:
+                - principal
                 properties:
-                  accepted:
-                    type: boolean
-                  content_hash:
-                    type: string
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                  principal:
+                    $ref: '#/components/schemas/Principal'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
   /v1/audit-logs:
     get:
       operationId: list_audit_logs
-      summary: Eventos de auditoria autorizados
+      summary: Eventos de auditoria do workspace (publisher/admin)
       tags:
       - Audit
-      parameters:
-      - name: asset_id
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: cursor
-        in: query
-        required: false
-        schema:
-          type: string
       responses:
         '200':
           description: OK
@@ -1321,33 +122,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuditList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
   /v1/executions:
     get:
       operationId: list_executions
-      summary: Traces de execução/resolução
+      summary: Traces de resolução do workspace (humano)
       tags:
       - Runtime
-      parameters:
-      - name: asset_id
-        in: query
-        required: false
-        schema:
-          type: string
-      - name: cursor
-        in: query
-        required: false
-        schema:
-          type: string
       responses:
         '200':
           description: OK
@@ -1355,21 +139,22 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ExecutionList'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
+  /v1/executions/{traceId}:
     post:
       operationId: report_execution
-      summary: Aplicação reporta execução após resolve
+      summary: Service token com execution:report reporta o resultado de um trace resolvido
       tags:
       - Runtime
+      parameters:
+      - name: traceId
+        in: path
+        required: true
+        schema:
+          type: string
       requestBody:
         required: true
         content:
@@ -1377,163 +162,130 @@ paths:
             schema:
               $ref: '#/components/schemas/ExecutionReport'
       responses:
-        '201':
-          description: Created
+        '200':
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Execution'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                type: object
+                required:
+                - ok
+                properties:
+                  ok:
+                    type: boolean
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/webhooks:
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/admin/members:
     get:
-      operationId: list_webhooks
-      summary: Lista destinos de webhook
+      operationId: list_members
+      summary: Lista membros do workspace (admin)
       tags:
-      - Webhooks
+      - Admin
       responses:
         '200':
           description: OK
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/WebhookEndpoint'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Member'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
     post:
-      operationId: create_webhook
-      summary: Cria destino HTTPS
+      operationId: upsert_member
+      summary: Provisiona/atualiza membro do workspace (admin)
       tags:
-      - Webhooks
+      - Admin
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/WebhookEndpointCreate'
+              $ref: '#/components/schemas/MemberUpsert'
       responses:
         '201':
           description: Created
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebhookEndpoint'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                type: object
+                required:
+                - ok
+                properties:
+                  ok:
+                    type: boolean
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/webhooks/{id}:
-    patch:
-      operationId: update_webhook
-      summary: Atualiza destino HTTPS
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/admin/reconcile-latest:
+    post:
+      operationId: reconcile_latest
+      summary: Repara a projeção is_latest (ai_asset_latest) e audita asset.latest_reconciled
       tags:
-      - Webhooks
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/WebhookEndpointCreate'
+      - Admin
       responses:
         '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/WebhookEndpoint'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                type: object
+                required:
+                - repaired
+                - checked
+                properties:
+                  repaired:
+                    type: integer
+                  checked:
+                    type: integer
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-    delete:
-      operationId: disable_webhook
-      summary: Desativa destino HTTPS
-      tags:
-      - Webhooks
-      parameters:
-      - name: id
-        in: path
-        required: true
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/webhooks/deliveries:
+  /v1/admin/service-tokens:
     get:
-      operationId: list_webhook_deliveries
-      summary: Status das entregas e retries
+      operationId: list_service_tokens
+      summary: Lista service tokens do workspace (admin)
       tags:
-      - Webhooks
+      - Access
       responses:
         '200':
           description: OK
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/WebhookDelivery'
-        '400':
-          $ref: '#/components/responses/BadRequest'
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceToken'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/service-tokens:
     post:
       operationId: create_service_token
-      summary: Criar token; segredo exibido apenas uma vez
+      summary: Cria service token; segredo exibido apenas uma vez
       tags:
       - Access
       requestBody:
@@ -1549,20 +301,16 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceTokenCreated'
-        '400':
-          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-  /v1/service-tokens/{id}/revoke:
-    post:
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/admin/service-tokens/{id}:
+    delete:
       operationId: revoke_service_token
-      summary: Revogar token
+      summary: Revoga service token (admin)
       tags:
       - Access
       parameters:
@@ -1572,17 +320,312 @@ paths:
         schema:
           type: string
       responses:
+        '204':
+          description: Revoked
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/webhooks:
+    get:
+      operationId: list_webhooks
+      summary: Lista destinos de webhook (admin/publisher)
+      tags:
+      - Webhooks
+      responses:
         '200':
           description: OK
           content:
             application/json:
               schema:
                 type: object
+                required:
+                - items
                 properties:
-                  revoked:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WebhookEndpoint'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+    post:
+      operationId: create_webhook
+      summary: Cria destino HTTPS (admin)
+      tags:
+      - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WebhookEndpointCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WebhookEndpointCreated'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/webhooks/{id}:
+    delete:
+      operationId: disable_webhook
+      summary: Desativa destino HTTPS (admin)
+      tags:
+      - Webhooks
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Disabled
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/webhook-deliveries:
+    get:
+      operationId: list_webhook_deliveries
+      summary: Status das entregas e retries (admin/publisher)
+      tags:
+      - Webhooks
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WebhookDelivery'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /v1/prompts:
+    get:
+      operationId: list_prompts
+      summary: Listar prompts (ordem determinística updated_at DESC, id ASC)
+      tags: &promptTag
+      - Prompts
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 30
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    post:
+      operationId: create_prompt
+      summary: Criar prompt com v1
+      tags: *promptTag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionCreated'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/prompts/import:
+    post:
+      operationId: import_prompt
+      summary: Importa versão de prompt a partir do payload de export (idempotente por digest)
+      tags: *promptTag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionExport'
+      responses:
+        '200':
+          description: Deduplicated (versão existente com mesmo digest)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionCreated'
+        '201':
+          description: Created (asset e/ou versão nova)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionCreated'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}:
+    get:
+      operationId: get_prompt
+      summary: Detalhe de prompt (metadata, versões e aliases)
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: update_prompt_metadata
+      summary: Editar metadata de prompt
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetMetadataPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                properties:
+                  ok:
                     type: boolean
-        '400':
-          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      operationId: delete_prompt
+      summary: Soft delete (archived) de prompt
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      responses:
+        '204':
+          description: Archived
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/prompts/{id_or_name}/versions:
+    get:
+      operationId: list_prompt_versions
+      summary: Listar snapshots imutáveis
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: create_prompt_version
+      summary: Criar snapshot imutável com CAS (expected_latest_version)
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionCreate'
+      responses:
+        '200':
+          description: Deduplicated (mesmo definition_hash)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionCreated'
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionCreated'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -1591,49 +634,1215 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
-  /v1/health:
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}/versions/{version}:
     get:
-      operationId: health
-      summary: Liveness sem dados sensíveis
-      tags:
-      - Ops
-      security: []
+      operationId: get_prompt_version
+      summary: Obter versão exata (digest verificado)
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - $ref: '#/components/parameters/VersionNumber'
       responses:
         '200':
-          description: ok
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Version'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/prompts/{id_or_name}/versions/{version}/revoke:
+    post:
+      operationId: revoke_prompt_version
+      summary: Revogar versão (publisher/admin, motivo obrigatório; terminal)
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - $ref: '#/components/parameters/VersionNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionRevokeRequest'
+      responses:
+        '201':
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionRevoked'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}/download:
+    get:
+      operationId: download_prompt
+      summary: Download do definition_json canônico com headers de digest (version XOR alias)
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - name: version
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      - name: alias
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - staging
+          - production
+      responses:
+        '200':
+          description: OK (application/json; headers x-content-digest, x-version-id, x-stable-id, x-version)
+          headers:
+            x-content-digest:
+              schema:
+                type: string
+              description: sha256:<hex> do definition_json canônico
+            x-version-id:
+              schema:
+                type: string
+            x-stable-id:
+              schema:
+                type: string
+            x-version:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Definition'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}/export:
+    get:
+      operationId: export_prompt
+      summary: Exporta versão por version, version_id ou alias (payload determinístico com digest)
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - name: version
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      - name: version_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: alias
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - staging
+          - production
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionExport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}/diff:
+    get:
+      operationId: get_prompt_diff
+      summary: Comparar duas versões
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiffResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/prompts/{id_or_name}/aliases/{alias}:
+    post:
+      operationId: move_prompt_alias
+      summary: Publicar/promover alias com CAS (expected_revision)
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - $ref: '#/components/parameters/AliasName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AliasMoveRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alias'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}/rollback:
+    post:
+      operationId: rollback_prompt
+      summary: Rollback de production para versão anterior
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alias'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}/resolve:
+    post:
+      operationId: resolve_prompt
+      summary: Resolver asset por versão ou alias (humano ou service token com asset:resolve)
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolveResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}/test-cases:
+    get:
+      operationId: list_prompt_test_cases
+      summary: Listar test cases
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TestCase'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: create_prompt_test_case
+      summary: Criar test case
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestCaseCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                properties:
+                  id:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}/test-cases/{testId}/run:
+    post:
+      operationId: run_prompt_test_case
+      summary: Executar test case contra uma versão (render/avaliação; sem executar ferramentas)
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - name: testId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestRunRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}/reviews:
+    post:
+      operationId: create_prompt_review
+      summary: Solicitar review de uma versão
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/prompts/{id_or_name}/reviews/{reviewId}:
+    post:
+      operationId: decide_prompt_review
+      summary: Aprovar/rejeitar versão (publisher/admin, autor diferente)
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - name: reviewId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewDecision'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/prompts/{id_or_name}/playground:
+    post:
+      operationId: playground_prompt
+      summary: Renderizar/testar manualmente; LLM apenas para Prompt
+      tags: *promptTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaygroundRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaygroundResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills:
+    get:
+      operationId: list_skills
+      summary: Listar skills (ordem determinística updated_at DESC, id ASC)
+      tags: &skillTag
+      - Skills
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 30
+      - name: q
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    post:
+      operationId: create_skill
+      summary: Criar skill com v1
+      tags: *skillTag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionCreated'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/skills/import:
+    post:
+      operationId: import_skill
+      summary: Importa versão de skill a partir do payload de export (idempotente por digest)
+      tags: *skillTag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionExport'
+      responses:
+        '200':
+          description: Deduplicated (versão existente com mesmo digest)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionCreated'
+        '201':
+          description: Created (asset e/ou versão nova)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionCreated'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills/{id_or_name}:
+    get:
+      operationId: get_skill
+      summary: Detalhe de skill (metadata, versões e aliases)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssetDetail'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: update_skill_metadata
+      summary: Editar metadata de skill
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssetMetadataPatch'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - ok
+                properties:
+                  ok:
+                    type: boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+    delete:
+      operationId: delete_skill
+      summary: Soft delete (archived) de skill
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      responses:
+        '204':
+          description: Archived
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/skills/{id_or_name}/versions:
+    get:
+      operationId: list_skill_versions
+      summary: Listar snapshots imutáveis
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: create_skill_version
+      summary: Criar snapshot imutável com CAS (expected_latest_version)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionCreate'
+      responses:
+        '200':
+          description: Deduplicated (mesmo definition_hash)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionCreated'
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionCreated'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills/{id_or_name}/versions/{version}:
+    get:
+      operationId: get_skill_version
+      summary: Obter versão exata (digest verificado)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - $ref: '#/components/parameters/VersionNumber'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Version'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /v1/skills/{id_or_name}/versions/{version}/revoke:
+    post:
+      operationId: revoke_skill_version
+      summary: Revogar versão (publisher/admin, motivo obrigatório; terminal)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - $ref: '#/components/parameters/VersionNumber'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VersionRevokeRequest'
+      responses:
+        '201':
+          description: Revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionRevoked'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills/{id_or_name}/download:
+    get:
+      operationId: download_skill
+      summary: Download do definition_json canônico com headers de digest (version XOR alias)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - name: version
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      - name: alias
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - staging
+          - production
+      responses:
+        '200':
+          description: OK (application/json; headers x-content-digest, x-version-id, x-stable-id, x-version)
+          headers:
+            x-content-digest:
+              schema:
+                type: string
+              description: sha256:<hex> do definition_json canônico
+            x-version-id:
+              schema:
+                type: string
+            x-stable-id:
+              schema:
+                type: string
+            x-version:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SkillDefinition'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills/{id_or_name}/export:
+    get:
+      operationId: export_skill
+      summary: Exporta versão por version, version_id ou alias (definition hidratada com text_content e files)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - name: version
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      - name: version_id
+        in: query
+        required: false
+        schema:
+          type: string
+      - name: alias
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - staging
+          - production
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VersionExport'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills/{id_or_name}/diff:
+    get:
+      operationId: get_skill_diff
+      summary: Comparar duas versões
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - name: from
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      - name: to
+        in: query
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DiffResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/skills/{id_or_name}/aliases/{alias}:
+    post:
+      operationId: move_skill_alias
+      summary: Publicar/promover alias com CAS (expected_revision)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - $ref: '#/components/parameters/AliasName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AliasMoveRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alias'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills/{id_or_name}/rollback:
+    post:
+      operationId: rollback_skill
+      summary: Rollback de production para versão anterior
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RollbackRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Alias'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills/{id_or_name}/resolve:
+    post:
+      operationId: resolve_skill
+      summary: Resolver skill por versão ou alias (hidrata arquivos; nunca executa ferramentas)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolveResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/skills/{id_or_name}/test-cases:
+    get:
+      operationId: list_skill_test_cases
+      summary: Listar test cases
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TestCase'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: create_skill_test_case
+      summary: Criar test case
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestCaseCreate'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - id
+                properties:
+                  id:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills/{id_or_name}/test-cases/{testId}/run:
+    post:
+      operationId: run_skill_test_case
+      summary: Executar test case contra uma versão (avaliação textual; skill não executa ferramentas)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - name: testId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestRunRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestRun'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills/{id_or_name}/reviews:
+    post:
+      operationId: create_skill_review
+      summary: Solicitar review de uma versão
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewRequest'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /v1/skills/{id_or_name}/reviews/{reviewId}:
+    post:
+      operationId: decide_skill_review
+      summary: Aprovar/rejeitar versão (publisher/admin, autor diferente)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      - name: reviewId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReviewDecision'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+  /v1/skills/{id_or_name}/playground:
+    post:
+      operationId: playground_skill
+      summary: Skill não é executável; playground retorna skill_execution_not_supported (422)
+      tags: *skillTag
+      parameters:
+      - $ref: '#/components/parameters/IdOrName'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaygroundRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaygroundResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
 components:
   securitySchemes:
     BearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: API token or user access token
+      bearerFormat: Service token reg_... or human access token
+  parameters:
+    IdOrName:
+      name: id_or_name
+      in: path
+      required: true
+      schema:
+        type: string
+    VersionNumber:
+      name: version
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+    AliasName:
+      name: alias
+      in: path
+      required: true
+      schema:
+        type: string
+        enum:
+        - staging
+        - production
   responses:
-    BadRequest:
-      description: Validação/entrada inválida
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/ApiError'
     Unauthorized:
-      description: Não autenticado
+      description: Não autenticado (authentication_required)
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ApiError'
     Forbidden:
-      description: Permissão insuficiente
+      description: Permissão insuficiente (permission_denied)
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ApiError'
     NotFound:
-      description: Recurso ausente ou invisível
+      description: Recurso ausente ou invisível (asset_not_found, version_not_found, alias_not_found, execution_not_found, test_case_not_found, review_not_found)
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/ApiError'
     Conflict:
-      description: Estado concorrente ou já existe
+      description: Conflito de estado (version_conflict, alias_conflict, immutable_version, digest_mismatch, idempotency_conflict, idempotency_in_progress, conflict)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    ValidationError:
+      description: Entrada inválida (validation_error, digest_mismatch na escrita, reason_required, secret_detected, skill_execution_not_supported)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    PayloadTooLarge:
+      description: Payload acima de 256000 bytes (payload_too_large)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    Gone:
+      description: Versão revogada (version_revoked)
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+    ServiceUnavailable:
+      description: Dependência indisponível (file_unavailable, webhook_key_unconfigured, webhook_key_invalid)
       content:
         application/json:
           schema:
@@ -1652,15 +1861,129 @@ components:
           properties:
             code:
               type: string
+              description: |
+                Código estável do erro. Valores reais: authentication_required,
+                identity_not_provisioned, permission_denied, asset_not_found,
+                version_not_found, alias_not_found, execution_not_found,
+                test_case_not_found, review_not_found, validation_error,
+                payload_too_large, origin_forbidden, version_conflict,
+                alias_conflict, digest_mismatch, version_revoked,
+                immutable_version, reason_required, test_required,
+                review_required, self_approval_forbidden, secret_detected,
+                idempotency_conflict, idempotency_in_progress, file_unavailable,
+                webhook_key_unconfigured, webhook_key_invalid,
+                skill_execution_not_supported, conflict, internal_error.
             message:
               type: string
             details:
               type: object
               additionalProperties: true
+        request_id:
+          type: string
+    Readiness:
+      type: object
+      required:
+      - status
+      - profile
+      - checks
+      properties:
+        status:
+          type: string
+          enum:
+          - ready
+          - not_ready
+        profile:
+          type: string
+          enum:
+          - cloudflare
+          - selfhosted
+        checks:
+          type: object
+          properties:
+            database:
+              type: string
+            storage:
+              type: string
+            migrations:
+              type: integer
+              nullable: true
+    Principal:
+      type: object
+      required:
+      - kind
+      - role
+      - workspace_id
+      - organization_id
+      properties:
+        kind:
+          type: string
+          enum:
+          - human
+          - service
+        email:
+          type: string
+          nullable: true
+        role:
+          type: string
+          enum:
+          - viewer
+          - editor
+          - publisher
+          - admin
+          - service
+        workspace_id:
+          type: string
+        organization_id:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+            enum:
+            - asset:resolve
+            - execution:report
+    Member:
+      type: object
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        access_subject:
+          type: string
+        role:
+          type: string
+          enum:
+          - viewer
+          - editor
+          - publisher
+          - admin
+        active:
+          type: integer
+    MemberUpsert:
+      type: object
+      required:
+      - access_subject
+      - email
+      - role
+      properties:
+        access_subject:
+          type: string
+          maxLength: 200
+        email:
+          type: string
+        role:
+          type: string
+          enum:
+          - viewer
+          - editor
+          - publisher
+          - admin
     Asset:
       type: object
       required:
       - id
+      - stable_id
       - type
       - name
       - title
@@ -1670,7 +1993,9 @@ components:
       properties:
         id:
           type: string
-          format: uuid
+        stable_id:
+          type: string
+          description: ai_assets.id (identificador estável da família)
         type:
           type: string
           enum:
@@ -1682,7 +2007,6 @@ components:
           type: string
         description:
           type: string
-          nullable: true
         sharing_scope:
           type: string
           enum:
@@ -1699,16 +2023,33 @@ components:
           minimum: 1
         owner_user_id:
           type: string
-          format: uuid
           nullable: true
         tags:
           type: array
           items:
             type: string
-        aliases:
-          type: array
-          items:
-            $ref: '#/components/schemas/Alias'
+        production_version:
+          type: integer
+          nullable: true
+        staging_version:
+          type: integer
+          nullable: true
+    AssetDetail:
+      allOf:
+      - $ref: '#/components/schemas/Asset'
+      - type: object
+        properties:
+          latest_version_id:
+            type: string
+            nullable: true
+          versions:
+            type: array
+            items:
+              $ref: '#/components/schemas/VersionSummary'
+          aliases:
+            type: array
+            items:
+              $ref: '#/components/schemas/Alias'
     AssetList:
       type: object
       required:
@@ -1718,15 +2059,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Asset'
-        next_cursor:
-          type: string
-          nullable: true
     PromptVariable:
       type: object
       required:
       - name
-      - type
-      - required
       properties:
         name:
           type: string
@@ -1745,7 +2081,6 @@ components:
       type: object
       required:
       - content
-      - variables
       properties:
         content:
           type: string
@@ -1767,11 +2102,9 @@ components:
         examples:
           type: array
           items: {}
-    SkillAsset:
+    SkillAssetInput:
       type: object
-      required:
-      - text_content
-      - is_executable
+      description: Asset textual de skill no payload de criação/versão.
       properties:
         text_content:
           type: string
@@ -1780,9 +2113,34 @@ components:
           type: boolean
           enum:
           - false
-        content_hash:
+      required:
+      - text_content
+    SkillAssetNormalized:
+      type: object
+      description: Asset normalizado persistido no definition_json (coberto pelo content_digest).
+      required:
+      - r2_key
+      - sha256
+      - size_bytes
+      - is_executable
+      properties:
+        r2_key:
           type: string
-          description: sha256 do text_content, calculado no servidor
+          description: skill-files/sha256/<sha256 do conteúdo>
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        size_bytes:
+          type: integer
+          minimum: 0
+          maximum: 1048576
+        is_executable:
+          type: boolean
+          enum:
+          - false
+        text_content:
+          type: string
+          description: Presente apenas em resolve/export hidratados (não coberto pelo content_digest)
     SkillDefinition:
       type: object
       required:
@@ -1798,7 +2156,9 @@ components:
         assets:
           type: object
           additionalProperties:
-            $ref: '#/components/schemas/SkillAsset'
+            oneOf:
+            - $ref: '#/components/schemas/SkillAssetInput'
+            - $ref: '#/components/schemas/SkillAssetNormalized'
           maxProperties: 10
         allowed_tools:
           type: array
@@ -1828,6 +2188,8 @@ components:
         name:
           type: string
           pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+          minLength: 3
+          maxLength: 80
         title:
           type: string
           minLength: 1
@@ -1844,6 +2206,10 @@ components:
             type: string
         notes:
           type: string
+        content_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+          description: Opcional; se presente deve igualar o digest computado (senão 422 digest_mismatch)
         definition:
           $ref: '#/components/schemas/Definition'
     AssetMetadataPatch:
@@ -1862,103 +2228,262 @@ components:
           enum:
           - private
           - workspace
-        owner_user_id:
-          type: string
-          format: uuid
-        status:
-          type: string
-          enum:
-          - active
-          - archived
-          - deleted
-    Version:
+    VersionSummary:
       type: object
       required:
-      - asset_id
       - version
+      - version_id
+      - stable_id
+      - content_digest
       - definition_hash
-      - definition
+      - is_latest
+      - revoked
       properties:
-        asset_id:
-          type: string
-          format: uuid
         version:
           type: integer
           minimum: 1
+        version_id:
+          type: string
+        stable_id:
+          type: string
+        content_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
         definition_hash:
           type: string
-        definition:
-          $ref: '#/components/schemas/Definition'
+          pattern: ^[0-9a-f]{64}$
         notes:
           type: string
         created_at:
           type: string
-          format: date-time
+        is_latest:
+          type: boolean
+        revoked:
+          type: boolean
+    Version:
+      allOf:
+      - $ref: '#/components/schemas/VersionSummary'
+      - type: object
+        required:
+        - definition
+        properties:
+          definition:
+            $ref: '#/components/schemas/Definition'
     VersionCreate:
       type: object
       required:
       - definition
-      - notes
       - expected_latest_version
       properties:
         definition:
           $ref: '#/components/schemas/Definition'
         notes:
           type: string
-          minLength: 1
         expected_latest_version:
           type: integer
           minimum: 1
+        content_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+          description: Opcional; se presente deve igualar o digest computado (senão 422 digest_mismatch)
     VersionCreated:
       type: object
       required:
-      - asset_id
+      - stable_id
       - version
+      - version_id
+      - content_digest
+      - definition_hash
       - deduplicated
+      - is_latest
       properties:
-        asset_id:
+        id:
           type: string
-          format: uuid
+          description: Presente apenas na criação do asset (POST /v1/{prompts|skills})
+        stable_id:
+          type: string
         version:
           type: integer
           minimum: 1
+        version_id:
+          type: string
+        content_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
         definition_hash:
           type: string
+          pattern: ^[0-9a-f]{64}$
         deduplicated:
           type: boolean
+        is_latest:
+          type: boolean
+        name:
+          type: string
+        type:
+          type: string
+          enum:
+          - prompt
+          - skill
     VersionList:
       type: object
+      required:
+      - items
       properties:
         items:
           type: array
           items:
-            $ref: '#/components/schemas/Version'
+            $ref: '#/components/schemas/VersionSummary'
+    VersionRevokeRequest:
+      type: object
+      required:
+      - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+    VersionRevoked:
+      type: object
+      required:
+      - revoked
+      - asset_id
+      - stable_id
+      - version
+      - version_id
+      - reason
+      properties:
+        revoked:
+          type: boolean
+        asset_id:
+          type: string
+        stable_id:
+          type: string
+        version:
+          type: integer
+        version_id:
+          type: string
+        reason:
+          type: string
+    VersionExport:
+      type: object
+      description: |
+        Payload determinístico de export/import de uma versão. Para skills, o
+        `definition` é hidratado (assets com `text_content`) e `files` lista os
+        metadados normalizados. `content_digest` cobre o definition normalizado
+        canônico (sem text_content), não o payload hidratado.
+      required:
+      - stable_id
+      - type
+      - name
+      - version
+      - version_id
+      - content_digest
+      - definition_hash
+      - definition
+      properties:
+        stable_id:
+          type: string
+        type:
+          type: string
+          enum:
+          - prompt
+          - skill
+        name:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        sharing_scope:
+          type: string
+          enum:
+          - private
+          - workspace
+        tags:
+          type: array
+          items:
+            type: string
+        version:
+          type: integer
+          minimum: 1
+        version_id:
+          type: string
+        content_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
+        definition_hash:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        notes:
+          type: string
+        definition:
+          $ref: '#/components/schemas/Definition'
+        files:
+          type: array
+          description: Metadados dos arquivos de skill (vazio para prompts)
+          items:
+            $ref: '#/components/schemas/SkillFile'
+        expected_latest_version:
+          type: integer
+          minimum: 0
+          description: Opcional no import quando o asset já existe (CAS)
+    SkillFile:
+      type: object
+      required:
+      - filename
+      - sha256
+      - size_bytes
+      properties:
+        filename:
+          type: string
+        sha256:
+          type: string
+          pattern: ^[0-9a-f]{64}$
+        size_bytes:
+          type: integer
+        r2_key:
+          type: string
+        mime:
+          type: string
     AliasMoveRequest:
       type: object
       required:
       - version
-      - expected_current_version
-      - reason
+      - expected_revision
       properties:
         version:
           type: integer
           minimum: 1
-        expected_current_version:
+        expected_revision:
           type: integer
-          nullable: true
+          minimum: 0
+          description: 0 para o primeiro movimento do alias
         reason:
           type: string
-          minLength: 1
-        emergency:
-          type: boolean
-          default: false
+          description: Obrigatório e não vazio para production (reason_required)
+    RollbackRequest:
+      type: object
+      required:
+      - version
+      - expected_revision
+      properties:
+        version:
+          type: integer
+          minimum: 1
+        expected_revision:
+          type: integer
+          minimum: 0
+        reason:
+          type: string
     Alias:
       type: object
       required:
+      - asset_id
       - alias
       - version
       - revision
       properties:
+        asset_id:
+          type: string
         alias:
           type: string
           enum:
@@ -1967,28 +2492,33 @@ components:
         version:
           type: integer
           minimum: 1
-        previous_version:
-          type: integer
-          nullable: true
         revision:
           type: integer
         moved_at:
           type: string
-          format: date-time
+        reason:
+          type: string
+          nullable: true
     DiffResult:
       type: object
+      required:
+      - from
+      - to
+      - changes
       properties:
-        from_version:
+        from:
           type: integer
-        to_version:
+        to:
           type: integer
-        text_diff:
-          type: string
-        structural_diff:
+        changes:
           type: array
           items:
             type: object
-            additionalProperties: true
+            properties:
+              field:
+                type: string
+              before: {}
+              after: {}
     ResolveRef:
       oneOf:
       - type: object
@@ -2025,13 +2555,21 @@ components:
       type: object
       required:
       - asset_id
+      - stable_id
+      - name
+      - type
+      - requested_ref
       - resolved_version
+      - version_id
+      - content_digest
       - definition_hash
       - trace_id
+      - definition
       properties:
         asset_id:
           type: string
-          format: uuid
+        stable_id:
+          type: string
         name:
           type: string
         type:
@@ -2043,94 +2581,97 @@ components:
           type: string
         resolved_version:
           type: integer
+        version_id:
+          type: string
+        content_digest:
+          type: string
+          pattern: ^sha256:[0-9a-f]{64}$
         definition_hash:
           type: string
         rendered_content:
           type: string
           description: Prompt somente
         definition:
-          $ref: '#/components/schemas/SkillDefinition'
+          $ref: '#/components/schemas/Definition'
         trace_id:
           type: string
-          format: uuid
     TestCaseCreate:
       type: object
       required:
       - name
-      - input
-      - evaluator_config
       properties:
         name:
           type: string
         input:
           type: object
           additionalProperties: true
-        expected_output:
-          nullable: true
-        evaluator_config:
+        expected_output: {}
+        evaluator:
           type: object
-          additionalProperties: true
+          properties:
+            type:
+              type: string
+              enum:
+              - exact
+              - includes
+              - nonempty
         required_for_production:
           type: boolean
     TestCase:
-      allOf:
-      - $ref: '#/components/schemas/TestCaseCreate'
-      - type: object
-        properties:
-          id:
-            type: string
-            format: uuid
-          case_revision:
-            type: integer
-    TestRunRequest:
-      type: object
-      required:
-      - version
-      - test_case_id
-      properties:
-        version:
-          type: integer
-          minimum: 1
-        test_case_id:
-          type: string
-          format: uuid
-        mode:
-          type: string
-          enum:
-          - preview
-          - llm
-          - contract
-          - manual
-    TestRun:
       type: object
       properties:
         id:
           type: string
-          format: uuid
+        asset_id:
+          type: string
+        name:
+          type: string
+        case_revision:
+          type: integer
+        input:
+          type: object
+          additionalProperties: true
+        expected_output: {}
+        evaluator_json:
+          type: string
+        required_for_production:
+          type: integer
+    TestRunRequest:
+      type: object
+      required:
+      - version
+      properties:
         version:
           type: integer
+          minimum: 1
+        output:
+          type: string
+          description: Saída fornecida manualmente; se ausente usa o render da versão
+    TestRun:
+      type: object
+      required:
+      - id
+      - status
+      - version
+      properties:
+        id:
+          type: string
         status:
           type: string
           enum:
-          - queued
-          - running
           - passed
           - failed
-          - error
           - not_evaluated
-        latency_ms:
+        version:
           type: integer
-        model:
+        case_revision:
+          type: integer
+        output:
           type: string
-        created_at:
-          type: string
-          format: date-time
     PlaygroundRequest:
       type: object
       required:
       - version
-      - variables
-      - mode
       properties:
         version:
           type: integer
@@ -2138,31 +2679,23 @@ components:
         variables:
           type: object
           additionalProperties: true
-        mode:
-          type: string
-          enum:
-          - preview
-          - llm
-          - contract
+        execute:
+          type: boolean
+          default: false
     PlaygroundResult:
       type: object
       properties:
         run_id:
           type: string
-          format: uuid
-        resolved_version:
+        version:
           type: integer
-        mode:
-          type: string
         rendered_content:
           type: string
-        status:
-          type: string
+        executed:
+          type: boolean
+        output: {}
         model:
           type: string
-        output:
-          type: string
-          description: Somente resposta transitória; não armazenar por padrão
     ReviewRequest:
       type: object
       required:
@@ -2171,54 +2704,47 @@ components:
         version:
           type: integer
           minimum: 1
-        comment:
-          type: string
     ReviewDecision:
       type: object
       required:
-      - decision
+      - status
       properties:
-        decision:
+        status:
           type: string
           enum:
           - approved
           - rejected
-          - changes_requested
         comment:
           type: string
     Review:
       type: object
+      required:
+      - id
+      - status
       properties:
         id:
           type: string
-          format: uuid
-        version:
-          type: integer
         status:
           type: string
-        reviewed_by:
-          type: string
-          format: uuid
+          enum:
+          - pending
+          - approved
+          - rejected
     AuditList:
       type: object
+      required:
+      - items
       properties:
         items:
           type: array
           items:
             type: object
             additionalProperties: true
-        next_cursor:
-          type: string
-          nullable: true
     ExecutionReport:
       type: object
       required:
-      - resolution_trace_id
       - status
       properties:
-        resolution_trace_id:
-          type: string
-          format: uuid
         status:
           type: string
           enum:
@@ -2232,21 +2758,18 @@ components:
           type: string
         output_hash:
           type: string
-        cost_usd:
-          type: number
     Execution:
       type: object
       additionalProperties: true
     ExecutionList:
       type: object
+      required:
+      - items
       properties:
         items:
           type: array
           items:
             $ref: '#/components/schemas/Execution'
-        next_cursor:
-          type: string
-          nullable: true
     WebhookEndpointCreate:
       type: object
       required:
@@ -2255,24 +2778,49 @@ components:
         url:
           type: string
           format: uri
+          description: HTTPS público; loopback/IP literal/.local/.internal são rejeitados (422)
         events:
           type: array
           items:
             type: string
+            enum:
+            - asset.published
+            - asset.rollback
+            - asset.version_created
     WebhookEndpoint:
       type: object
       properties:
         id:
           type: string
-          format: uuid
         url:
           type: string
         enabled:
-          type: boolean
+          type: integer
         events:
           type: array
           items:
             type: string
+        created_at:
+          type: string
+    WebhookEndpointCreated:
+      type: object
+      required:
+      - id
+      - secret
+      - events
+      - url
+      properties:
+        id:
+          type: string
+        secret:
+          type: string
+          description: Segredo HMAC exibido apenas na criação
+        events:
+          type: array
+          items:
+            type: string
+        url:
+          type: string
     WebhookDelivery:
       type: object
       additionalProperties: true
@@ -2280,7 +2828,6 @@ components:
       type: object
       required:
       - name
-      - scopes
       properties:
         name:
           type: string
@@ -2289,19 +2836,46 @@ components:
           items:
             type: string
             enum:
-            - resolve
-            - executions:create
+            - asset:resolve
+            - execution:report
+          description: Default ["asset:resolve"]
+        expires_at:
+          type: string
+          nullable: true
+    ServiceToken:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+        expires_at:
+          type: string
+          nullable: true
+        revoked_at:
+          type: string
+          nullable: true
     ServiceTokenCreated:
       type: object
       required:
       - id
       - token
+      - scopes
       properties:
         id:
           type: string
-          format: uuid
         token:
           type: string
-          description: Segredo retornado uma única vez
+          description: Segredo retornado uma única vez (prefixo reg_)
+        scopes:
+          type: array
+          items:
+            type: string
 x-cloudflare-access: O perímetro exige Cloudflare Access para usuários, e Access Service Auth para consumidores
   quando configurado. A API faz authorization por workspace/Registry service tokens.

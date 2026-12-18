@@ -1,0 +1,16 @@
+=== CHG-003 RED baseline evidence ===
+base SHA: a519ae9cc62fa8e1366ffcf6cc9f1e47b46936e8
+checkout: /tmp/skills-chg003-red (git archive a519ae9)
+
+--- run_oracles.py against base a519ae9 ---
+$ python3 tests/acceptance/chg-003/oracles/examples_oracle.py
+FAIL examples_oracle: examples/skill.json still contains legacy content_hash
+exit=1
+$ python3 tests/acceptance/chg-003/oracles/openapi_oracle.py
+FAIL openapi_oracle: OpenAPI declares paths/methods not served by the app: GET /v1/health, GET /v1/webhooks/deliveries, PATCH /v1/webhooks/{id}, POST /v1/executions, POST /v1/prompts/{id_or_name}/reviews/{review_id}/decision, POST /v1/prompts/{id_or_name}/test-runs, POST /v1/service-tokens, POST /v1/service-tokens/{id}/revoke, POST /v1/skills/{id_or_name}/files/validate, POST /v1/skills/{id_or_name}/reviews/{review_id}/decision, POST /v1/skills/{id_or_name}/test-runs
+exit=1
+$ python3 tests/acceptance/chg-003/oracles/schema_oracle.py
+FAIL schema_oracle: missing file: migrations/0002_versioning_contract.sql
+exit=1
+FAIL run_oracles: examples_oracle.py, openapi_oracle.py, schema_oracle.py
+exit=1

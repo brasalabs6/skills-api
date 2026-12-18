@@ -3,6 +3,7 @@ import type { Context } from "hono";
 import type { Vars } from "../types.ts";
 import { p } from "./auth.ts";
 import { ApiError, aud, canonical, contentDigest, dbError, hydrateSkill, json, limited, normalizeSkill, parse, render, requireHuman, sha256, uid, validateDefinition } from "./core.ts";
+import { exportVersion, importVersion, verifySkillFiles } from "./importexport.ts";
 const r=new Hono<Vars>();type C=Context<Vars>;
 const type=(c:C):"prompt"|"skill"=>c.req.param("kind")==="prompts"?"prompt":c.req.param("kind")==="skills"?"skill":(()=>{throw new ApiError("asset_not_found",404)})();
 const human=(c:C,roles:string[]=[])=>(requireHuman(p(c),roles),p(c));
@@ -50,9 +51,31 @@ async function revision(c:C,a:any,b:any){
   return {version:n,version_id:versionId,stable_id:a.id,content_digest:digest,definition_hash:hash,deduplicated:false,is_latest:true};
 }
 r.get("/:kind",async c=>{
-  const actor=human(c),k=type(c),q=(c.req.query("q")??"").slice(0,100),limit=Math.min(100,Math.max(1,Number(c.req.query("limit")??30)||30));
-  const res=await c.env.DB.prepare("SELECT a.*, (SELECT version FROM ai_asset_aliases WHERE asset_id=a.id AND alias='production') AS production_version, (SELECT version FROM ai_asset_aliases WHERE asset_id=a.id AND alias='staging') AS staging_version FROM ai_assets a WHERE a.workspace_id=? AND a.type=? AND a.status='active' AND (a.sharing_scope='workspace' OR a.created_by=? OR a.owner_user_id=? OR ?='admin') AND (a.name LIKE ? OR a.title LIKE ?) ORDER BY a.updated_at DESC LIMIT ?").bind(actor.workspace_id,k,actor.id,actor.id,actor.role,"%"+q+"%","%"+q+"%",limit).all<any>();
+  const actor=human(c),k=type(c),q=(c.req.query("q")??"").slice(0,100);
+  const rawLimit=c.req.query("limit");
+  let limit=30;
+  if(rawLimit!==undefined){
+    if(!/^\d+$/.test(rawLimit))throw new ApiError("validation_error",422,{field:"limit"});
+    limit=Number(rawLimit);
+    if(limit<1||limit>100)throw new ApiError("validation_error",422,{field:"limit"});
+  }
+  const res=await c.env.DB.prepare("SELECT a.*, (SELECT version FROM ai_asset_aliases WHERE asset_id=a.id AND alias='production') AS production_version, (SELECT version FROM ai_asset_aliases WHERE asset_id=a.id AND alias='staging') AS staging_version FROM ai_assets a WHERE a.workspace_id=? AND a.type=? AND a.status='active' AND (a.sharing_scope='workspace' OR a.created_by=? OR a.owner_user_id=? OR ?='admin') AND (a.name LIKE ? OR a.title LIKE ?) ORDER BY a.updated_at DESC, a.id ASC LIMIT ?").bind(actor.workspace_id,k,actor.id,actor.id,actor.role,"%"+q+"%","%"+q+"%",limit).all<any>();
   return c.json({items:res.results.map(x=>({...x,stable_id:x.id,tags:parse(x.tags_json,[]),tags_json:undefined}))});
+});
+r.post("/:kind/import",async c=>{
+  const who=human(c,["editor","publisher","admin"]),k=type(c),b=await c.req.json<any>();limited(b);
+  const result=await importVersion(c.env,who,k,b);
+  return c.json(result.body,result.status as any);
+});
+r.get("/:kind/:id/export",async c=>{
+  const actor=p(c);if(actor.kind==="human")requireHuman(actor);
+  const k=type(c);
+  const versionParam=c.req.query("version"),versionIdParam=c.req.query("version_id"),aliasParam=c.req.query("alias");
+  const ref:any={};
+  if(versionParam!==undefined)ref.version=Number(versionParam);
+  if(versionIdParam)ref.version_id=versionIdParam;
+  if(aliasParam)ref.alias=aliasParam;
+  return c.json(await exportVersion(c.env,actor,k,c.req.param("id"),ref));
 });
 r.post("/:kind",async c=>{
   const who=human(c,["editor","publisher","admin"]),k=type(c),b=await c.req.json<any>();limited(b);
@@ -67,7 +90,7 @@ r.post("/:kind",async c=>{
   ];
   if(k==="skill")for(const [name,f0] of Object.entries(d.assets??{})){const f=f0 as any;sql.push(c.env.DB.prepare("INSERT INTO skill_files(asset_id,version,filename,r2_key,sha256,size_bytes,mime) VALUES(?,?,?,?,?,?,?)").bind(id,1,name,f.r2_key,f.sha256,f.size_bytes,name.endsWith(".json")?"application/json":"text/plain"));}
   try{await c.env.DB.batch(sql);}catch(e){dbError(e);}
-  return c.json({id,stable_id:id,name:b.name,type:k,version:1,version_id:versionId,content_digest:digest,definition_hash:hash,is_latest:true},201);
+  return c.json({id,stable_id:id,name:b.name,type:k,version:1,version_id:versionId,content_digest:digest,definition_hash:hash,deduplicated:false,is_latest:true},201);
 });
 r.get("/:kind/:id",async c=>{
   const a=await asset(c,true);human(c);
@@ -108,7 +131,7 @@ r.post("/:kind/:id/versions/:version/revoke",async c=>{
   return c.json({revoked:true,asset_id:a.id,stable_id:a.id,version:v.version,version_id:v.version_id,reason},201);
 });
 r.get("/:kind/:id/download",async c=>{
-  const a=await asset(c,true);human(c);
+  const a=await asset(c,true);const actor=p(c);if(actor.kind==="human")requireHuman(actor);
   const versionParam=c.req.query("version"),aliasParam=c.req.query("alias");
   if((versionParam?1:0)+(aliasParam?1:0)!==1)throw new ApiError("validation_error",422,{field:"version|alias"});
   let n:number;
@@ -121,6 +144,7 @@ r.get("/:kind/:id/download",async c=>{
   const v=await ver(c,a,n);
   if(await revoked(c,a.id,v.version))throw new ApiError("version_revoked",410,{version:v.version});
   await verifyDigest(v);
+  if(a.type==="skill")await verifySkillFiles(c.env,a.id,v.version,parse<any>(v.definition_json,{}));
   return new Response(String(v.definition_json),{status:200,headers:{"content-type":"application/json; charset=utf-8","x-content-digest":v.content_digest,"x-version-id":v.version_id,"x-stable-id":a.id,"x-version":String(v.version)}});
 });
 r.get("/:kind/:id/diff",async c=>{
@@ -167,7 +191,9 @@ r.post("/:kind/:id/resolve",async c=>{
   const resolved=await ver(c,a,v);
   if(await revoked(c,a.id,resolved.version))throw new ApiError("version_revoked",410,{version:resolved.version});
   await verifyDigest(resolved);
-  const d=parse<any>(resolved.definition_json,{}),trace_id=uid();
+  const d=parse<any>(resolved.definition_json,{});
+  if(a.type==="skill")await verifySkillFiles(c.env,a.id,resolved.version,d);
+  const trace_id=uid();
   const definition=a.type==="skill"?await hydrateSkill(c.env,d):d;
   const response:any={asset_id:a.id,stable_id:a.id,name:a.name,type:a.type,requested_ref:String(ref.alias??ref.version),resolved_version:v,version_id:resolved.version_id,content_digest:resolved.content_digest,definition_hash:resolved.definition_hash,trace_id,definition};
   if(a.type==="prompt")response.rendered_content=render(d.content,d.variables??[],b.variables??{});

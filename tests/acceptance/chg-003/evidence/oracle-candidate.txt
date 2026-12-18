@@ -1,0 +1,14 @@
+=== CHG-003 oracle candidate evidence ===
+candidate branch: work/hub-skills-contract
+
+$ python3 tests/acceptance/chg-003/oracles/examples_oracle.py
+PASS examples_oracle: examples/prompt.json and examples/skill.json match the real digest contract
+exit=0
+$ python3 tests/acceptance/chg-003/oracles/openapi_oracle.py
+PASS openapi_oracle: 47 paths match 38 real routes, scopes/digest/version fields/errors aligned
+exit=0
+$ python3 tests/acceptance/chg-003/oracles/schema_oracle.py
+PASS schema_oracle: 22 tables, 18 triggers, 6 indexes match migrations 0001+0002
+exit=0
+PASS run_oracles: 3 oracles green
+exit=0
