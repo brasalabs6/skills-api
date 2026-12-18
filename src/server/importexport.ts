@@ -1,4 +1,5 @@
 import type { Env, Principal } from "../types.ts";
+import type { StoreStatement } from "./store/port.ts";
 import { ApiError, aud, canonical, contentDigest, dbError, hydrateSkill, json, normalizeSkill, parse, sha256, uid, validateDefinition } from "./core.ts";
 
 export type ExportRef = { version?: number; version_id?: string; alias?: string };
@@ -149,7 +150,7 @@ export async function importVersion(env: Env, principal: Principal, type: "promp
     .first<any>();
 
   const skillFileStatements = (assetId: string, version: number) => {
-    const statements: D1PreparedStatement[] = [];
+    const statements: StoreStatement[] = [];
     if (type !== "skill") return statements;
     for (const [name, f0] of Object.entries((definition as any).assets ?? {})) {
       const f = f0 as any;
