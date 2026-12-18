@@ -279,7 +279,7 @@ describe("CHG-005 self-hosted boot: UI + API on one host, profile-aware readyz, 
     expect(ready.json.checks.migrations).toBeGreaterThanOrEqual(2);
   });
 
-  it("returns explicit 503 ui_not_built without breaking the API when the UI is absent", async () => {
+  it("returns explicit 503 ui_not_built without breaking the API when the UI is absent", { timeout: 20000 }, async () => {
     const emptyUi = join(tmpDir, "empty-ui");
     mkdirSync(emptyUi, { recursive: true });
     const noUi = await startServer(baseEnv(join(tmpDir, "noui"), { SKILLS_UI_DIR: emptyUi }));

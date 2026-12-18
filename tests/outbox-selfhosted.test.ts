@@ -304,7 +304,7 @@ describe("CHG-004 self-hosted outbox delivers signed webhooks without Cloudflare
         .prepare("SELECT d.id, d.status, d.attempts FROM webhook_deliveries d JOIN webhook_endpoints e ON e.id=d.endpoint_id WHERE e.id=? ORDER BY d.attempts DESC LIMIT 1")
         .get(webhookId) as { id: string; status: string; attempts: number } | undefined;
       raw2.close();
-      if (delivery) break;
+      if (delivery && delivery.status !== "processing") break;
       await new Promise((r) => setTimeout(r, 150));
     }
     expect(delivery).toBeTruthy();
