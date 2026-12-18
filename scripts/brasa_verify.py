@@ -127,10 +127,17 @@ def scan_candidate():
     print("scan: canonical docs do not declare 100% Cloudflare as obligation", flush=True)
 
 
+ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def strip_ansi(text):
+    return ANSI_RE.sub("", text)
+
+
 def run_candidate():
     require_zero(["npx", "tsc", "--noEmit"])
     require_zero(["npm", "run", "build"])
-    vitest_out = require_zero(["npx", "vitest", "run"])
+    vitest_out = strip_ansi(require_zero(["npx", "vitest", "run"], env={"NO_COLOR": "1", "FORCE_COLOR": "0"}))
     match = re.search(r"Tests\s+(\d+)\s+passed", vitest_out)
     if not match or int(match.group(1)) < 20:
         raise StepFailure("vitest did not report at least 20 passing tests")
