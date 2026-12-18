@@ -1,0 +1,56 @@
+# CHG-002 oracle candidate evidence — worktree work/hub-skills-identity (base 23c05ba)
+# Generated: 2026-12-18
+
+## run_oracles.py
+$ python3 tests/acceptance/CHG-002/run_oracles.py
+$ python3 tests/acceptance/chg-002/oracles/bootstrap_oracle.py
+PASS bootstrap-unlisted-email-403: status=403 code=identity_not_provisioned
+PASS bootstrap-first-admin: status=200
+PASS bootstrap-second-admin-403: status=403 code=identity_not_provisioned
+PASS bootstrap-single-user-row: users=1
+PASS bootstrap-admin-can-create-asset: status=201
+PASS cross-workspace-header-foreign-rejected: status=401
+PASS cross-workspace-own-membership-ok: status=200
+PASS cross-workspace-asset-hidden-404: status=404
+PASS probe(bootstrap): 8 checks green
+PASS bootstrap_oracle: single admin bootstrap, unlisted email 403 and cross-workspace isolation verified
+exit=0
+$ python3 tests/acceptance/chg-002/oracles/identity_oracle.py
+PASS oidc-valid-token: status=200
+PASS oidc-expired-token: status=401
+PASS oidc-wrong-issuer: status=401
+PASS oidc-wrong-audience: status=401
+PASS oidc-missing-exp: status=401
+PASS oidc-email-without-sub: status=401
+PASS oidc-alg-none-rejected: status=401
+PASS oidc-hs256-forged-rejected: status=401
+PASS oidc-skew-10s-within-tolerance: status=200
+PASS oidc-skew-120s-rejected: status=401
+PASS oidc-unknown-kid-burst-401: all401=true
+PASS oidc-unknown-kid-rate-limit: jwks_fetches=10
+PASS local-missing-exp-rejected: status=401
+PASS local-valid-exp-accepted: status=200
+PASS local-wrong-issuer: status=401
+PASS local-wrong-audience: status=401
+PASS dev-bypass-inactive-in-production: status=401
+PASS dev-bypass-active-local-localhost: status=200
+PASS dev-bypass-rejected-non-localhost: status=401
+PASS probe(identity): 19 checks green
+PASS identity_oracle: IdentityProvider port, OIDC/Access/local adapters, exp enforcement, JWKS TTL + kid rate-limit and dev bypass lockdown verified
+exit=0
+$ python3 tests/acceptance/chg-002/oracles/scope_oracle.py
+PASS scope-admin-ready: status=200
+PASS scope-asset-published: status=200
+PASS scope-legacy-scope-rejected: status=422
+PASS scope-token-created-reg-prefix: status=201
+PASS scope-asset-resolve-allowed: status=200
+PASS scope-missing-execution-report-403: status=403
+PASS scope-execution-report-allowed: status=200
+PASS scope-token-stored-as-sha256: hash_match=true
+PASS scope-expired-token-401: status=401
+PASS scope-revoked-token-401: revoke=204 resolve=401
+PASS probe(scope): 10 checks green
+PASS scope_oracle: service tokens hashed, scoped (asset:resolve/execution:report), expiring and revocable in both profiles
+exit=0
+PASS run_oracles: 3 oracles green
+exit=0

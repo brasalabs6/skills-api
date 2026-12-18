@@ -1,12 +1,23 @@
 # 05 — Segurança de acesso: identidade verificada + RBAC por workspace
 
-**Separação fundamental:** a identidade (Cloudflare Access no perfil Cloudflare; JWT HS256 local no perfil self-hosted) autentica o humano (ou o serviço permitido na borda). O Registry autoriza cada ação, workspace, scope, ativo e alias com dados próprios no banco (`workspace_members`, `service_tokens`, `ai_assets`).
+**Separação fundamental:** a identidade (porta `IdentityProvider`: OIDC genérico, Cloudflare Access ou JWT HS256 local) autentica o humano (ou o serviço permitido na borda). O Registry autoriza cada ação, workspace, scope, ativo e alias com dados próprios no banco (`workspace_members`, `service_tokens`, `ai_assets`).
 
 ## Identidades humanas
 
-- UI em hostname protegido pelo **Cloudflare Access** no perfil Cloudflare; no perfil self-hosted a identidade é um JWT HS256 local (`SELFHOSTED_JWT_SECRET`, `SELFHOSTED_JWT_ISSUER`, `SELFHOSTED_JWT_AUDIENCE`), sem conta Cloudflare. Permitir emails do time explicitamente, incluindo URL de preview. Nunca expor endpoints por hostname alternativo desprotegido.
-- Obter a identidade **verificada** via validação JWT apropriada ao perfil (`src/server/auth.ts`: Access JWKS ou HS256 local). Nunca aceitar `Cf-Access-Authenticated-User-Email` ou outro cabeçalho sem verificar procedência/assinatura.
-- Vincular ID estável de usuário a identidade autenticada (`users.access_subject`). Provisionar `users` + `workspace_members` por admin (`POST /v1/admin/members`); o único auto-provisionamento é o bootstrap do primeiro admin via `BOOTSTRAP_ADMIN_EMAIL` com zero usuários. Emails não autorizados = 403 `identity_not_provisioned`.
+- UI em hostname protegido pelo **Cloudflare Access** no perfil Cloudflare; no perfil self-hosted a identidade é um JWT HS256 local (`SELFHOSTED_JWT_SECRET`, `SELFHOSTED_JWT_ISSUER`, `SELFHOSTED_JWT_AUDIENCE`) ou qualquer OIDC local (Keycloak, Authentik), sem conta Cloudflare e sem serviço central Brasa. Permitir emails do time explicitamente, incluindo URL de preview. Nunca expor endpoints por hostname alternativo desprotegido.
+- Obter a identidade **verificada** via porta `IdentityProvider` (`src/server/identity/`): `src/server/auth.ts` itera OIDC genérico → Access → HS256 local. Nunca aceitar `Cf-Access-Authenticated-User-Email` ou outro cabeçalho sem verificar procedência/assinatura.
+- Vincular ID estável de usuário a identidade autenticada (`users.access_subject`). Provisionar `users` + `workspace_members` por admin (`POST /v1/admin/members`); o único auto-provisionamento é o bootstrap do primeiro admin via `BOOTSTRAP_ADMIN_EMAIL` com zero usuários. Emails não autorizados = 403 `identity_not_provisioned`; um segundo bootstrap (mesmo com o email permitido) também retorna 403 `identity_not_provisioned`.
+
+## Identidade OIDC plugável (CHG-002 / Ramo 9)
+
+A identidade canônica é a tupla `(issuer, subject)` — `email` nunca é autoridade. Ver `docs/adr/ADR-0002-identidade-oidc-plugavel.md`.
+
+- **OIDC genérico** (`src/server/identity/oidc.ts`): habilitado por `OIDC_ISSUER` + `OIDC_AUDIENCE`; JWKS via discovery `/.well-known/openid-configuration` ou `OIDC_JWKS_URL` explícito; cache JWKS com TTL (`OIDC_JWKS_TTL_SECONDS`, default 300s); rate-limit por issuer para `kid` desconhecido (`OIDC_JWKS_RATE_LIMIT`, default 10 buscas/min; acima do limite → 401 sem fetch); `clockTolerance` default 30s e máximo 60s (`OIDC_CLOCK_TOLERANCE_SECONDS`); `exp`, `sub` e `email` obrigatórios; `iss` e `aud` validados; algoritmos permitidos `RS256`/`ES256`/`PS256` (rejeita `none` e `HS*`).
+- **Cloudflare Access** (`src/server/identity/access.ts`): ativo quando `ACCESS_TEAM_DOMAIN` e `ACCESS_AUD` estão configurados; JWKS em `/cdn-cgi/access/certs`, mesmas regras de `exp`/`iss`/`aud`/skew.
+- **Sessão local HS256** (`src/server/identity/local.ts`): `SELFHOSTED_JWT_SECRET`/`SELFHOSTED_JWT_ISSUER`/`SELFHOSTED_JWT_AUDIENCE`, **exigindo `exp`** (corrige o achado Low da R05).
+- **Chave em `users.access_subject`:** Access e local HS256 mantêm o `sub` (compatível com dados existentes e `POST /v1/admin/members`); OIDC genérico usa `issuer|subject` para impedir colisão entre emissores distintos, sem migration destrutiva.
+- **Bypass de desenvolvimento:** `LOCAL_DEV_KEY` só é aceito com `APP_ENV=local` **e** hostname `localhost` **e** chave não vazia **e** `PROFILE !== "cloudflare"`. Em ambiente implantado (`APP_ENV !== "local"`) nunca ativa (`x-local-dev-key` → 401).
+- **Cross-workspace:** `x-workspace-id` apenas seleciona entre memberships do próprio usuário; workspace alheio → 401/404 sem vazar existência.
 - App precisa de proteção CSRF em mutações com sessão do navegador: `Origin`/host allowlist (`assertSameOrigin` → 403 `origin_forbidden`), cookies SameSite e negação a CORS cross-origin. Access não substitui verificação RBAC.
 
 ## Consumo por aplicações e agentes

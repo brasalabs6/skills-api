@@ -28,7 +28,7 @@ app.use("/v1/*",authenticate);
 app.use("/v1/*",idempotency);
 app.get("/v1/me",async c=>{
   const who=p(c);
-  return c.json({principal:{kind:who.kind,email:who.email??null,role:who.role,workspace_id:who.workspace_id,organization_id:who.organization_id,scopes:who.scopes??[]}});
+  return c.json({principal:{kind:who.kind,email:who.email??null,role:who.role,workspace_id:who.workspace_id,organization_id:who.organization_id,issuer:who.issuer??null,scopes:who.scopes??[]}});
 });
 app.get("/v1/audit-logs",async c=>{
   const who=p(c);requireHuman(who,["publisher","admin"]);
