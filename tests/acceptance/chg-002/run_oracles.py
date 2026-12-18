@@ -15,7 +15,7 @@ import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = pathlib.Path(os.environ.get("BRASA_ORACLE_ROOT") or HERE.parents[2])
-ORACLES_DIR = HERE.parent / "chg-002" / "oracles"
+ORACLES_DIR = HERE / "oracles"
 TIMEOUT = 240
 
 

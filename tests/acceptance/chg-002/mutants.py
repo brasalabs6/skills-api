@@ -15,7 +15,7 @@ import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-ORACLES = HERE.parent / "chg-002" / "oracles"
+ORACLES = HERE / "oracles"
 TIMEOUT = 240
 COPY_IGNORE = shutil.ignore_patterns("node_modules", ".git", "dist", "build", "coverage", ".wrangler", "data")
 
