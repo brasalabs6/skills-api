@@ -20,6 +20,7 @@ app.get("/readyz",async c=>{
   try{await c.env.DB.prepare("SELECT 1 AS ok").first();checks.database="ok";}catch{checks.database="unavailable";ready=false;}
   try{await c.env.ASSETS.head("__readyz_probe__");checks.storage="ok";}catch{checks.storage="unavailable";ready=false;}
   try{const row=await c.env.DB.prepare("SELECT COUNT(*) AS count FROM schema_migrations").first<{count:number}>();checks.migrations=Number(row?.count??0);}catch{checks.migrations=null;}
+  checks.store=c.env.STORE_KIND??"d1";
   return c.json({status:ready?"ready":"not_ready",profile:c.env.PROFILE??"cloudflare",checks},ready?200:503);
 });
 app.use("/v1/*",async(c,next)=>{assertSameOrigin(c.req.raw);await next();});
