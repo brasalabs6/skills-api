@@ -126,3 +126,14 @@ Status inicial de todos: `READY` após os gates indicados; enquanto decisão D-0
 ## Gestão de dependências e mudança
 
 Cada issue deve ter ID `REG-###`, objetivo, precondições, dependências, estados, cenário fallback, risco, DoD e evidência PR/test. Não criar tarefas duplicadas se a issue já existir. Antes de sincronizar qualquer task manager: READ → NORMALIZE → MATCH → DIFF → VALIDATE; preservar histórico já concluído. Este pacote **não** cria nem altera Todoist/GitHub por si só.
+
+## Estado auditado (2026-12-18)
+
+> Nota de auditoria datada (Missão Documental Leonidas). O catálogo oficial deste arquivo é preservado como histórico; o inventário auditado com os 9 campos e os 8 estados estritos está em [`docs/INVENTARIO-AUDITADO-20261218.md`](INVENTARIO-AUDITADO-20261218.md).
+
+- **Base auditada:** `main` @ `a519ae9cc62fa8e1366ffcf6cc9f1e47b46936e8` (PR #1 mergeado, CI verde run `43997770019`).
+- **PR #2 (draft, NÃO integrado):** `change/skills-api/chg-001` @ `79d3b5baf38e472a1ed2f07686f5a61b4c8cfa61` — contém CHG-001..CHG-005 (higiene/IDs, lockfile/build, D-01 revogada, contrato OpenAPI/import-export, outbox+PostgreSQL+backup, OIDC plugável, boot UI/Hub); revisão independente PASS (`reviews/hub-review-skills-api-79d3b5b-delta.md`), ainda `em PR`.
+- **D-01 revogada por DP-02 (2026-12-15):** ver `docs/12-decisions-risks.md` e `docs/adr/ADR-0001-paridade-cloudflare-selfhosted.md` (no PR #2).
+- **Mapeamento de status:** `READY` → `proposto`; `WAITING_DECISION`/`BLOCKED` → `bloqueado`; `DONE` → `integrado` só com código na `main` + teste/CI verde; `validado` só com revisão independente PASS + teste reproduzido.
+- **Lacunas registradas:** `REG-082..REG-098` são citados em `docs/PLANO-GERAL.md:49` e `docs/13-handoff.md:25`, mas não existem neste roadmap (`não comprovado`); deploy/staging não comprovado (nenhum deploy real); IDs reais de recurso dev em `wrangler.jsonc`/`docs/17-deployment-runbook.md` na `main` (sanitizados no PR #2).
+- **Conflito potencial:** o PR #2 altera este arquivo (nota de vigência no topo); integrar o PR #2 antes ou rebasear esta nota.

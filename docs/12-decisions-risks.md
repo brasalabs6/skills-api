@@ -50,3 +50,14 @@
 ## Adversarial checks não negociáveis
 
 Cross-workspace por UUID/slug; user Header spoof; bearer token revogado; edição de uma versão antiga; dois alias CAS simultâneos; update com review/test stale; eventos duplicados; R2 blob órfão; webhook loopback/redirect; Workers AI sem binding/mode; D1 backup restaurado para ambiente distinto.
+
+## Nota de auditoria (2026-12-18)
+
+> Nota datada da Missão Documental Leonidas; o texto histórico acima é preservado. Inventário completo em [`docs/INVENTARIO-AUDITADO-20261218.md`](INVENTARIO-AUDITADO-20261218.md).
+
+- **D-01 está REVOGADA por DP-02 (2026-12-15)** — `DECISOES-OPERADOR-2026-12-15.md` (DP-02): Hub Executor = `mcp-registry` + `skills-api`; paridade comportamental **Cloudflare + Self-hosted A03** atrás de portas (Ramo 14: Node LTS + Hono + PostgreSQL no self-hosted). A linha `D-01 [APPROVED]` acima é histórica da `main` @ `a519ae9`; o PR #2 (draft) a substitui e registra `docs/adr/ADR-0001-paridade-cloudflare-selfhosted.md`.
+- **PR #2 (draft, NÃO integrado):** `change/skills-api/chg-001` @ `79d3b5baf38e472a1ed2f07686f5a61b4c8cfa61` — corrige D-01/deriva OpenAPI (X1–X11), dívidas mapeadas por Change e adiciona ADR-0001/ADR-0002; revisão independente PASS, ainda `em PR`.
+- **Deriva OpenAPI × código na `main`:** X1–X11 (`discovery/skills-api.md` §3.4) permanecem na `main` e são corrigidos no PR #2 (CHG-003).
+- **IDs reais em repo público:** `wrangler.jsonc` e `docs/17-deployment-runbook.md` na `main` contêm identificadores reais de recurso dev; o PR #2 sanitiza com placeholders. Valores reais não são reproduzidos aqui.
+- **Deploy/staging:** nenhum deploy real (apenas recursos dev e Worker placeholder 503; Cloudflare Builds desconectado) → `não comprovado`.
+- **Conflito potencial:** o PR #2 reescreve o corpo deste arquivo; integrar o PR #2 antes ou rebasear esta nota.
