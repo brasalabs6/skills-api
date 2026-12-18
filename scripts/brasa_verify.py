@@ -242,25 +242,67 @@ def run_oracle_selftest():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+CHANGE_DIRS = {
+    "CHG-002": ("tests/acceptance/chg-002", ["tests/identity.test.ts"]),
+    "CHG-003": ("tests/acceptance/chg-003", ["tests/contract.test.ts"]),
+    "CHG-004": ("tests/acceptance/CHG-004", ["tests/pg-store.test.ts", "tests/outbox-selfhosted.test.ts"]),
+    "CHG-005": ("tests/acceptance/chg-005", ["tests/boot-ui-hub.test.ts"]),
+}
+
+
+def run_change_script(script_path, label):
+    if not script_path.is_file():
+        raise StepFailure(f"missing {label}: {script_path.relative_to(ROOT)}")
+    require_zero([sys.executable, str(script_path)], timeout=900)
+
+
+def run_change_selftest(change):
+    rel_dir, _ = CHANGE_DIRS[change]
+    base = ROOT / rel_dir
+    run_change_script(base / "run_oracles.py", f"{change} oracle runner")
+    run_change_script(base / "mutants.py", f"{change} mutant control")
+
+
+def run_change_candidate(change):
+    rel_dir, _ = CHANGE_DIRS[change]
+    run_candidate()
+    run_change_script(ROOT / rel_dir / "run_oracles.py", f"{change} oracle runner")
+
+
+def run_change_integrated(change):
+    rel_dir, tests = CHANGE_DIRS[change]
+    run_change_candidate(change)
+    for test in tests:
+        require_zero(["npx", "vitest", "run", test], timeout=900)
+
+
 def main():
-    parser = argparse.ArgumentParser(description="CHG-001 verification runner")
-    parser.add_argument("--change", required=True, help="Change ID (CHG-001)")
+    parser = argparse.ArgumentParser(description="skills-api verification runner")
+    parser.add_argument("--change", required=True, help="Change ID (CHG-001..CHG-005)")
     parser.add_argument("--mode", required=True, choices=["oracle-selftest", "candidate", "integrated"])
     args = parser.parse_args()
 
-    if args.change != "CHG-001":
-        print(f"ERROR: unsupported change {args.change!r}; only CHG-001 is defined", file=sys.stderr)
+    if args.change != "CHG-001" and args.change not in CHANGE_DIRS:
+        print(f"ERROR: unsupported change {args.change!r}", file=sys.stderr)
         return 2
 
     try:
-        if args.mode == "oracle-selftest":
-            run_oracle_selftest()
-        elif args.mode == "candidate":
-            run_candidate()
-        elif args.mode == "integrated":
-            run_integrated()
+        if args.change == "CHG-001":
+            if args.mode == "oracle-selftest":
+                run_oracle_selftest()
+            elif args.mode == "candidate":
+                run_candidate()
+            else:
+                run_integrated()
+        else:
+            if args.mode == "oracle-selftest":
+                run_change_selftest(args.change)
+            elif args.mode == "candidate":
+                run_change_candidate(args.change)
+            else:
+                run_change_integrated(args.change)
     except StepFailure as exc:
-        print(f"FAIL [{args.mode}]: {exc}", flush=True)
+        print(f"FAIL [{args.mode}] change={args.change}: {exc}", flush=True)
         return 1
 
     print(f"PASS [{args.mode}] change={args.change}", flush=True)
