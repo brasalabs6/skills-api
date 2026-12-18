@@ -14,10 +14,10 @@ jobs:
           node-version: 22
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
+      - run: npm run build
       - run: npm test
       - run: npm run test:negative
       - run: npm run test:e2e
-      - run: npm run build
       - name: Verify domain invariants (SQLite)
         run: python3 tests/sqlite_schema_smoke.py
       - name: Validate D1 migrations locally

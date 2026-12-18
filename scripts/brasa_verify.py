@@ -129,6 +129,7 @@ def scan_candidate():
 
 def run_candidate():
     require_zero(["npx", "tsc", "--noEmit"])
+    require_zero(["npm", "run", "build"])
     vitest_out = require_zero(["npx", "vitest", "run"])
     match = re.search(r"Tests\s+(\d+)\s+passed", vitest_out)
     if not match or int(match.group(1)) < 20:

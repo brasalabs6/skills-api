@@ -11,7 +11,7 @@
     "test:watch": "vitest",
     "test:negative": "vitest run tests/negative.test.ts",
     "test:e2e": "vitest run tests/r05-skills-e2e.test.ts",
-    "verify": "npm run typecheck && npm test && npm run build && python3 tests/sqlite_schema_smoke.py && npx wrangler d1 migrations apply DB --local",
+    "verify": "npm run typecheck && npm run build && npm test && python3 tests/sqlite_schema_smoke.py && npx wrangler d1 migrations apply DB --local",
     "migrate": "node scripts/migrate-selfhosted.ts",
     "migrate:postgres": "node scripts/migrate-postgres.ts",
     "backup:selfhosted": "node scripts/backup-selfhosted.ts",
