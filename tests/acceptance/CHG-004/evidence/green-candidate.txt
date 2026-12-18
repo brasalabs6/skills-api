@@ -1,0 +1,19 @@
+# GREEN candidate: work/hub-skills-outbox-pg (CHG-004 implementation)
+# commands:
+#   npx tsc --noEmit -> 0
+#   HUB_PG_ADMIN_URL=<disposable> npx vitest run -> 43 passed (5 files)
+#   npx vitest run (sem PG env) -> 33 passed, 10 skipped (pg-store suite)
+#   python3 tests/sqlite_schema_smoke.py -> 0
+#   npx wrangler deploy --dry-run -> 0
+#   python3 tests/acceptance/CHG-004/run_oracles.py -> 0
+#   python3 tests/acceptance/CHG-004/mutants.py -> 0 (9 mutants killed)
+#   python3 scripts/brasa_verify.py --change CHG-001 --mode integrated -> 0
+
+--- backup_oracle.py (exit 0)
+PASS backup_oracle: backup/restore scripts, manifest/digest checks, drill tests and runbook present
+--- outbox_oracle.py (exit 0)
+PASS outbox_oracle: self-hosted outbox is real (sweep + processEvent + HMAC), no no-op send
+--- pg_oracle.py (exit 0)
+PASS pg_oracle: Store port, PgStore adapter, PG migrations with ledger/checksum/lock and pinned pg driver present
+PASS run_oracles: 3 oracles green
+exit=0

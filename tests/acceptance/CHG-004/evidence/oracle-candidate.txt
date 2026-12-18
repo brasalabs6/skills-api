@@ -1,0 +1,7 @@
+--- backup_oracle.py (exit 0)
+PASS backup_oracle: backup/restore scripts, manifest/digest checks, drill tests and runbook present
+--- outbox_oracle.py (exit 0)
+PASS outbox_oracle: self-hosted outbox is real (sweep + processEvent + HMAC), no no-op send
+--- pg_oracle.py (exit 0)
+PASS pg_oracle: Store port, PgStore adapter, PG migrations with ledger/checksum/lock and pinned pg driver present
+PASS run_oracles: 3 oracles green

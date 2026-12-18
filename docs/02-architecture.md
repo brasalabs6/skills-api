@@ -1,27 +1,37 @@
-# 02 — Arquitetura Cloudflare-native (decisão D-01: APROVADA)
+# 02 — Arquitetura de dois perfis (D-01 REVOGADA por DP-02)
 
-**Status:** proposta técnica v0.2, sem implementação. Decisão do usuário: **100% Cloudflare**. Os PDFs originais sugerem PostgreSQL/JSONB; D1/SQLite é uma substituição de implementação explícita, não um requisito textual das fontes.
+**Status:** implementado (R05 consolidada). **D-01 (histórica, REVOGADA em 2026-12-15 por DP-02 — `DECISOES-OPERADOR-2026-12-15.md`):** a obrigação anterior de rodar somente na Cloudflare foi revogada. O produto exige **paridade comportamental** entre dois perfis atrás de portas explícitas: **Cloudflare** e **Self-hosted A03** (Ramo 14: Node LTS + Hono + PostgreSQL). Ver `docs/adr/ADR-0001-paridade-cloudflare-selfhosted.md`.
 
-## Stack e responsabilidade
+## Perfis
 
-- **UI:** React Router v7 em framework mode + TypeScript + Vite + Tailwind, servido por **Cloudflare Workers** e Static Assets. Escolhido para usar plugin Cloudflare Vite diretamente. Alternativa: Next.js via vinext (em beta em 2026) só com ADR específica de compatibilidade.
-- **API `/v1`:** mesmo Worker, endpoints de recursos React Router ou roteador HTTP modular (Hono opcional) atrás de um único pipeline auth/authz/schema; OpenAPI em `contracts/openapi.yaml`.
-- **Persistência:** **Cloudflare D1/SQLite**, migrações por Wrangler; Drizzle SQLite ou SQL parametrizado; campos complexos como JSON TEXT validado (`json_valid`), arrays por JSON ou tabelas de ligação; UUIDs gerados no app.
-- **Arquivos:** **R2 privado** com objetos content-addressed por SHA-256 de anexos .md/.txt/.json; definição versionada em D1 guarda manifest imutável. Sem R2 público.
-- **Eventos:** outbox transacional D1 + **Queues** para entrega e DLQ; **Cron Trigger** cada minuto varre pendências e reencaminha casos sem enfileiramento.
-- **Inferência manual:** **Workers AI binding** `AI`, modelo configurado e explicitamente disponível; preview de texto sem inferência; teste de Skill apenas esquema/instruções (sem code execution).
-- **Identidade:** **Cloudflare Access** antes do Worker para humanos; identidade Access verificada no middleware, com RBAC/escopo na aplicação em D1. Tokens aleatórios próprios emitidos pelo Registry para chamadas de aplicações — nunca confundir token de API do Registry com token administrador da Cloudflare. O mesmo hostname permite UI e API, com política Access de login e Service Auth para callers, se adotado; revogação e scopes são validados pelo Registry.
-- **Logs e operação:** Workers Observability + D1 audit append-only, rotas health internas; ambientes `local`, `preview` e `production` com D1/R2/Queue isolados. CI no GitHub pode rodar testes, **hosting e dados permanecem 100% Cloudflare**.
+| Perfil | Compute | Persistência | Arquivos | Eventos | IA | Identidade |
+|---|---|---|---|---|---|---|
+| **Cloudflare** | Worker (`src/worker.ts`) | D1 (`DB`) | R2 privado (`ASSETS`) | Queues + Cron (`EVENT_QUEUE`) | Workers AI (`AI`) | Cloudflare Access + service tokens `reg_` |
+| **Self-hosted A03** | Node LTS + Hono (`apps/selfhosted/main.ts`) | SQLite via `SqliteD1` (stopgap da R05 até CHG-004 trazer PostgreSQL) | `FsBucket` em filesystem | outbox no-op (entrega real em CHG-004) | stub fail-closed | JWT HS256 local (`SELFHOSTED_JWT_*`, stopgap até CHG-002) |
+
+Ambos os perfis compartilham o mesmo app Hono (`src/worker.ts`) e as mesmas migrations (`migrations/0001_init.sql`, `migrations/0002_versioning_contract.sql`). Adaptadores do perfil self-hosted vivem em `src/selfhosted/` (`SqliteD1`, `FsBucket`, `applyMigrations`). O perfil self-hosted roda **sem conta Cloudflare** e **sem serviço central Brasa**.
+
+## Stack e responsabilidade (perfil Cloudflare)
+
+- **UI:** React + Vite (`src/main.tsx`), build via `vite build`; servida pelo Worker.
+- **API `/v1`:** mesmo Worker, Hono, pipeline único auth/authz/schema; OpenAPI em `contracts/openapi.yaml` (em deriva — dívida de CHG-003).
+- **Persistência:** Cloudflare D1/SQLite, migrações por Wrangler; JSON TEXT validado; UUIDs gerados no app.
+- **Arquivos:** R2 privado content-addressed por SHA-256; definição versionada guarda manifest imutável. Sem R2 público.
+- **Eventos:** outbox transacional + Queues para entrega e DLQ; Cron Trigger cada minuto varre pendências.
+- **Inferência manual:** Workers AI binding `AI`; preview de texto sem inferência; teste de Skill apenas esquema/instruções (sem code execution).
+- **Identidade:** Cloudflare Access para humanos; RBAC/escopo em D1; tokens `reg_*` para aplicações.
+- **Logs e operação:** Workers Observability + audit append-only; ambientes `local`, `preview` e `production` isolados.
 
 ```mermaid
 flowchart TD
- U[Equipe via Cloudflare Access] --> W[Cloudflare Worker - React Router + REST]
+ U[Equipe via Cloudflare Access] --> W[Cloudflare Worker - Hono + REST]
  C[Apps/agentes com token do Registry] --> A[Cloudflare Access Service Auth] --> W
+ N[Self-hosted A03 - Node + Hono] --> S
  W --> S[Registry Core + AuthZ + Zod]
- S --> D[(Cloudflare D1)]
- S --> B[(Cloudflare R2 privado)]
- S --> I[Cloudflare Workers AI]
- D --> O[Outbox D1]
+ S --> D[(D1 / SqliteD1)]
+ S --> B[(R2 / FsBucket)]
+ S --> I[Workers AI / stub fail-closed]
+ D --> O[Outbox]
  O --> CR[Cron Worker]
  CR --> Q[Cloudflare Queues]
  Q --> L[Queue Consumer Webhook HMAC]
@@ -30,36 +40,31 @@ flowchart TD
 
 ## Contratos invariantes
 
-1. Autenticar **antes** de consultar asset. `Access` autentica pessoa/aplicação na borda; RBAC do Registry em D1 determina permissões e visibilidade. Nunca confiar em workspace_id sem membership/token autorizado. Não assumir que `ctx.access` exista após Service Binding ou roteamento por Static Assets — validar a identidade efetivamente recebida e ter testes de integração em produção.
-2. `ai_asset_versions`: somente INSERT. `definition_hash` depende de canonical JSON; versão antiga imutável, hash deduplicado, `notes` imutáveis. Uma mudança de metadata NÃO cria nova versão.
-3. **Concorrência de versões:** D1 `batch()` transacional, precondition guard explícita (ex.: `version_write_guards` e trigger RAISE), UPDATE de `latest_version` e INSERT da versão; 409 se base obsoleta, nunca criar buracos ou audit órfão.
-4. **Concorrência de aliases:** um UPSERT condicional `expected_revision`/CAS em D1; trigger AFTER INSERT/UPDATE do alias grava auditoria e evento outbox NA MESMA TRANSAÇÃO. Retorno de zero linhas = 409. Gates de review/test devem ser verificados em consulta consistente e também pelo write de publicação ou guarda transacional, não somente por pré-checagem fora da transação.
-5. **Leitura production:** resolver alias consultando D1 primário em cada requisição; NÃO cachear aliases em KV/Cache API no MVP. Não usar leitura eventual para publication; `withSession('first-primary')` se usar Sessions API para leituras sensíveis.
-6. **Outbox:** a escrita de estado/audit/evento termina em D1 antes do enqueue. Se Queue indisponível, Cron recupera; Queues podem reentregar, consumidor deduplica por `event_id+endpoint_id` e usa assinatura HMAC, status, retries e backoff. Não prometer entrega exactly once pela rede.
-7. **Anexos:** upload autenticado e validado; R2 recebe primeiro objeto SHA + verifica integridade; só depois D1 snapshot referencia objeto. Objeto temporário não referenciado será coletado por GC seguro. Nunca executar anexos.
-8. **Dados de IA:** prompt rendering validado, sem `eval`; não guardar input/output bruto por padrão; traces com hashes, versão exata e metadata. Um resolve não é equivalente a executar um LLM.
+1. Autenticar **antes** de consultar asset. RBAC determina permissões e visibilidade. Nunca confiar em workspace_id sem membership/token autorizado.
+2. `ai_asset_versions`: somente INSERT. `definition_hash` depende de canonical JSON; versão antiga imutável, hash deduplicado, `notes` imutáveis. `content_digest = "sha256:" + hex_minúsculo(sha256(canonical(definition)))`; `version_id` identifica a versão imutável; `is_latest` é projeção reconciliável em `ai_asset_latest`.
+3. **Concorrência de versões:** transação (`DB.batch` / `BEGIN IMMEDIATE`), precondition guard explícita (`version_write_guards`), UPDATE de `latest_version` e INSERT da versão; 409 se base obsoleta.
+4. **Concorrência de aliases:** UPSERT condicional `expected_revision`/CAS; trigger grava auditoria e evento outbox NA MESMA TRANSAÇÃO. Gates de review/test verificados transacionalmente.
+5. **Leitura production:** resolver alias no primário em cada requisição; sem cache mutável de aliases.
+6. **Outbox:** estado/audit/evento termina no banco antes do enqueue; Queues podem reentregar, consumidor deduplica por `event_id+endpoint_id` e usa HMAC, retries e backoff.
+7. **Anexos:** upload autenticado e validado; objeto SHA verificado antes do snapshot; nunca executar anexos.
+8. **Dados de IA:** prompt rendering validado, sem `eval`; traces com hashes, versão exata e metadata. Um resolve não é equivalente a executar um LLM.
 
-## Estrutura alvo
+## Estrutura
 
 ```
-app/                   # rotas React Router, layout, páginas e boundary de erros
-workers/app.ts         # fetch + queue + scheduled entry (ou split em workers/*)
-src/registry/          # assets, versions, aliases, resolve, audit, tests, webhook
-src/platform/          # Access identity, D1 adapter, R2 adapter, AI, queues
-src/contracts/         # Zod schemas e tipos derivados
-migrations/            # D1 SQL migrations, sem PostgreSQL
-contracts/openapi.yaml
-wrangler.jsonc         # gerado no bootstrap, bindings por ambiente
-wrangler.example.jsonc # desenho inicial sem IDs reais
+src/worker.ts          # app Hono (fetch + queue + scheduled) compartilhado pelos 2 perfis
+src/server/            # assets, versions, aliases, resolve, audit, tests, webhook, idempotency
+src/selfhosted/        # SqliteD1, FsBucket, applyMigrations (perfil A03)
+apps/selfhosted/       # entrypoint Node (PORT/HOST/SKILLS_DB_PATH/SKILLS_ASSETS_DIR)
+migrations/            # SQL SQLite/D1 (0001 + 0002)
+contracts/openapi.yaml # contrato REST v1 (em deriva; CHG-003)
+wrangler.jsonc         # placeholders por ambiente (repo público)
 ```
 
-## Trade-offs Cloudflare
+## Trade-offs
 
-- D1 usa SQL compatível com SQLite, **não** PostgreSQL: `JSONB`, `UUID` nativo, `text[]`, `timestamptz`, `FOR UPDATE SKIP LOCKED`, `pgcrypto`, `plpgsql`, GIN e RLS do Postgres NÃO estão disponíveis.
-- R2 é armazenamento de objetos separado, portanto não participa da transação D1. Precisa processo de reconciliação.
-- Access protege o perímetro, mas **não** substitui RBAC e autenticação de tokens do app; API pública para apps requer desenho de rota/Service Auth seguro.
-- Workers AI depende do catálogo/modelos e de quotas; validar modelo escolhido no primeiro deploy; nada aqui implica Workers AI executar Skills arbitrárias.
-- Adicionar Durable Objects, KV ou Workflows somente quando um caso real exigir. Nenhum é requisito inicial.
+- **Cloudflare:** D1 é SQLite, não PostgreSQL; R2 fora da transação D1; Access não substitui RBAC do app; Workers AI depende de quotas.
+- **Self-hosted A03:** o SQLite da R05 é stopgap até CHG-004 (porta `Store` + PostgreSQL, Ramo 14); identidade HS256 local é stopgap até CHG-002 (OIDC plugável, Ramo 9); entrega de webhooks no self-hosted é no-op até CHG-004; playground com IA lança erro explícito no self-hosted.
 
 **Fontes Cloudflare oficiais:**
 - https://developers.cloudflare.com/workers/framework-guides/web-apps/react-router/

@@ -1,0 +1,87 @@
+=== CHG-001 GREEN candidate evidence ===
+base SHA: a519ae9cc62fa8e1366ffcf6cc9f1e47b46936e8
+r05 SHA: 26e424b3340f85b48c3c745d700e25d6b0b8ee64
+candidate worktree: /home/nonexphere/coordenador/planos/portfolio-20261218/worktrees/wt-skills-hygiene-bip (branch work/hub-skills-hygiene-bip, HEAD 26e424b3340f85b48c3c745d700e25d6b0b8ee64)
+
+--- npx tsc --noEmit ---
+exit=0
+
+--- npx vitest run ---
+
+ ✓ tests/core.test.ts (5 tests) 19ms
+ ✓ tests/negative.test.ts (7 tests) 1928ms
+ ✓ tests/r05-skills-e2e.test.ts (15 tests) 3882ms
+   ✓ R05 migration upgrade path > upgrades a populated 0001 database and re-runs idempotently via the runner  301ms
+   ✓ R05 skills-api self-hosted catalog E2E > restarts the process and preserves versions, revocation, audit and digests  1202ms
+
+ Test Files  3 passed (3)
+      Tests  27 passed (27)
+   Start at  04:53:21
+   Duration  7.00s (transform 1.79s, setup 0ms, collect 3.19s, tests 5.83s, environment 1ms, prepare 2.00s)
+
+exit=0
+
+--- npm run build ---
+✓ 28 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/client/.assetsignore                0.02 kB
+dist/client/index.html                   0.41 kB │ gzip:  0.29 kB
+dist/client/assets/index-B_pj9mn7.css    4.91 kB │ gzip:  1.69 kB
+dist/client/assets/index-Kyuf-3Dd.js   234.35 kB │ gzip: 72.61 kB
+✓ built in 2.02s
+exit=0
+
+--- python3 tests/sqlite_schema_smoke.py ---
+PASS: D1 schema, version immutability, CAS guards, RBAC, publish/rollback, audit and outbox
+exit=0
+
+--- npx wrangler d1 migrations apply DB --local ---
+
+ ⛅️ wrangler 4.176.0
+────────────────────
+Resource location: local
+
+Use --remote if you want to access the remote instance.
+
+✅ No migrations to apply!
+exit=0
+
+--- npx wrangler deploy --dry-run ---
+Your Worker has access to the following bindings:
+Binding                                                      Resource
+env.EVENT_QUEUE (skills-registry-events)                     Queue
+env.DB (skills-registry)                                     D1 Database
+env.ASSETS (skills-registry-assets)                          R2 Bucket
+env.AI                                                       AI
+env.APP_ENV ("development")                                  Environment Variable
+env.AI_MODEL ("@cf/meta/llama-3.1-8b-instruct-fast")         Environment Variable
+
+--dry-run: exiting now.
+exit=0
+
+--- scans ---
+$ rg -n '"latest"' package.json
+exit=1
+$ rg -n 'd928[0-9a-f]{4}|guibelong[a-z]+|skills-registry-[a-z-]+-dev|skills-api-[a-z-]+-dev' . --glob '!node_modules' --glob '!package-lock.json'
+exit=1
+$ rg -n '100% on Cloudflare|do not introduce PostgreSQL' AGENTS.md
+exit=1
+$ test -f package-lock.json
+exit=0
+
+--- oracles ---
+PASS oracle_build: vite build config is compatible and pinned
+tests/acceptance/chg-001/oracle_build.py exit=0
+PASS oracle_ci: CI uses npm ci and runs the canonical verification steps
+tests/acceptance/chg-001/oracle_ci.py exit=0
+PASS oracle_docs: D-01 revoked in canonical docs, ADR-0001 present, README covers both profiles and commands
+tests/acceptance/chg-001/oracle_docs.py exit=0
+PASS oracle_env: .env.example lists both profiles' variables without real values
+tests/acceptance/chg-001/oracle_env.py exit=0
+PASS oracle_lockfile: exact pins, zero latest, lockfile consistent with package.json
+tests/acceptance/chg-001/oracle_lockfile.py exit=0
+PASS oracle_scripts: canonical scripts, helper files, negative suite and baseline evidence present
+tests/acceptance/chg-001/oracle_scripts.py exit=0
+FAIL oracle_wrangler: real Cloudflare identifiers found in repo: tests/acceptance/chg-001/evidence/green-candidate.txt (d928****), tests/acceptance/chg-001/evidence/green-candidate.txt (guib****), tests/acceptance/chg-001/evidence/green-candidate.txt (skil****), tests/acceptance/chg-001/evidence/green-candidate.txt (skil****), tests/acceptance/chg-001/evidence/green-candidate.txt (skil****), tests/acceptance/chg-001/evidence/green-candidate.txt (skil****), tests/acceptance/chg-001/evidence/green-candidate.txt (skil****)
+tests/acceptance/chg-001/oracle_wrangler.py exit=1

@@ -1,0 +1,229 @@
+# GREEN candidate evidence — CHG-002 on worktree work/hub-skills-identity (base 23c05ba1c4b1af98ac59dd8ed1bcbea72f43bbc2)
+# Generated: 2026-12-18
+# commands:
+#   npx tsc --noEmit -> 0
+#   npx vitest run -> 6 passed | 1 skipped (7 files), 59 passed | 10 skipped (69 tests)
+#   python3 tests/sqlite_schema_smoke.py -> 0
+#   npx wrangler deploy --dry-run -> 0
+#   python3 tests/acceptance/CHG-002/run_oracles.py -> 0 (3 oracles green)
+#   python3 tests/acceptance/CHG-002/mutants.py -> 0 (17 mutants killed)
+#   python3 scripts/brasa_verify.py --change CHG-001 --mode integrated -> 0
+
+--- run_oracles.py (candidate) ---
+$ python3 tests/acceptance/chg-002/oracles/bootstrap_oracle.py
+PASS bootstrap-unlisted-email-403: status=403 code=identity_not_provisioned
+PASS bootstrap-first-admin: status=200
+PASS bootstrap-second-admin-403: status=403 code=identity_not_provisioned
+PASS bootstrap-single-user-row: users=1
+PASS bootstrap-admin-can-create-asset: status=201
+PASS cross-workspace-header-foreign-rejected: status=401
+PASS cross-workspace-own-membership-ok: status=200
+PASS cross-workspace-asset-hidden-404: status=404
+PASS probe(bootstrap): 8 checks green
+PASS bootstrap_oracle: single admin bootstrap, unlisted email 403 and cross-workspace isolation verified
+exit=0
+$ python3 tests/acceptance/chg-002/oracles/identity_oracle.py
+PASS oidc-valid-token: status=200
+PASS oidc-expired-token: status=401
+PASS oidc-wrong-issuer: status=401
+PASS oidc-wrong-audience: status=401
+PASS oidc-missing-exp: status=401
+PASS oidc-email-without-sub: status=401
+PASS oidc-alg-none-rejected: status=401
+PASS oidc-hs256-forged-rejected: status=401
+PASS oidc-skew-10s-within-tolerance: status=200
+PASS oidc-skew-120s-rejected: status=401
+PASS oidc-unknown-kid-burst-401: all401=true
+PASS oidc-unknown-kid-rate-limit: jwks_fetches=10
+PASS local-missing-exp-rejected: status=401
+PASS local-valid-exp-accepted: status=200
+PASS local-wrong-issuer: status=401
+PASS local-wrong-audience: status=401
+PASS dev-bypass-inactive-in-production: status=401
+PASS dev-bypass-active-local-localhost: status=200
+PASS dev-bypass-rejected-non-localhost: status=401
+PASS probe(identity): 19 checks green
+PASS identity_oracle: IdentityProvider port, OIDC/Access/local adapters, exp enforcement, JWKS TTL + kid rate-limit and dev bypass lockdown verified
+exit=0
+$ python3 tests/acceptance/chg-002/oracles/scope_oracle.py
+PASS scope-admin-ready: status=200
+PASS scope-asset-published: status=200
+PASS scope-legacy-scope-rejected: status=422
+PASS scope-token-created-reg-prefix: status=201
+PASS scope-asset-resolve-allowed: status=200
+PASS scope-missing-execution-report-403: status=403
+PASS scope-execution-report-allowed: status=200
+PASS scope-token-stored-as-sha256: hash_match=true
+PASS scope-expired-token-401: status=401
+PASS scope-revoked-token-401: revoke=204 resolve=401
+PASS probe(scope): 10 checks green
+PASS scope_oracle: service tokens hashed, scoped (asset:resolve/execution:report), expiring and revocable in both profiles
+exit=0
+PASS run_oracles: 3 oracles green
+exit=0
+
+--- mutants.py (candidate) ---
+--- mutant oidc-exp-optional -> identity_oracle.py must fail
+FAIL identity_oracle: 1 problem(s)
+FAIL verify.ts must require exp, sub and email claims
+oracle exit=1
+mutant killed: oidc-exp-optional
+--- mutant oidc-allow-hs256 -> identity_oracle.py must fail
+FAIL identity_oracle: 1 problem(s)
+FAIL verify.ts must not allow HS* for OIDC/Access
+oracle exit=1
+mutant killed: oidc-allow-hs256
+--- mutant oidc-skew-unbounded -> identity_oracle.py must fail
+FAIL identity_oracle: 1 problem(s)
+FAIL verify.ts clock tolerance default must be 30s
+oracle exit=1
+mutant killed: oidc-skew-unbounded
+--- mutant oidc-kid-rate-limit-removed -> identity_oracle.py must fail
+PASS oidc-valid-token: status=200
+PASS oidc-expired-token: status=401
+PASS oidc-wrong-issuer: status=401
+PASS oidc-wrong-audience: status=401
+PASS oidc-missing-exp: status=401
+PASS oidc-email-without-sub: status=401
+PASS oidc-alg-none-rejected: status=401
+PASS oidc-hs256-forged-rejected: status=401
+PASS oidc-skew-10s-within-tolerance: status=200
+PASS oidc-skew-120s-rejected: status=401
+PASS oidc-unknown-kid-burst-401: all401=true
+FAIL oidc-unknown-kid-rate-limit: jwks_fetches=15
+PASS local-missing-exp-rejected: status=401
+PASS local-valid-exp-accepted: status=200
+PASS local-wrong-issuer: status=401
+PASS local-wrong-audience: status=401
+PASS dev-bypass-inactive-in-production: status=401
+PASS dev-bypass-active-local-localhost: status=200
+PASS dev-bypass-rejected-non-localhost: status=401
+FAIL probe(identity): 1 check(s) failed
+FAIL identity_oracle: 1 problem(s)
+FAIL behavioral probe(identity) exited 1
+oracle exit=1
+mutant killed: oidc-kid-rate-limit-removed
+--- mutant oidc-issuer-check-removed -> identity_oracle.py must fail
+PASS oidc-valid-token: status=200
+PASS oidc-expired-token: status=401
+FAIL oidc-wrong-issuer: status=200
+PASS oidc-wrong-audience: status=401
+PASS oidc-missing-exp: status=401
+PASS oidc-email-without-sub: status=401
+PASS oidc-alg-none-rejected: status=401
+PASS oidc-hs256-forged-rejected: status=401
+PASS oidc-skew-10s-within-tolerance: status=200
+PASS oidc-skew-120s-rejected: status=401
+PASS oidc-unknown-kid-burst-401: all401=true
+PASS oidc-unknown-kid-rate-limit: jwks_fetches=10
+PASS local-missing-exp-rejected: status=401
+PASS local-valid-exp-accepted: status=200
+PASS local-wrong-issuer: status=401
+PASS local-wrong-audience: status=401
+PASS dev-bypass-inactive-in-production: status=401
+PASS dev-bypass-active-local-localhost: status=200
+PASS dev-bypass-rejected-non-localhost: status=401
+FAIL probe(identity): 1 check(s) failed
+FAIL identity_oracle: 1 problem(s)
+FAIL behavioral probe(identity) exited 1
+oracle exit=1
+mutant killed: oidc-issuer-check-removed
+--- mutant dev-bypass-active-in-production -> identity_oracle.py must fail
+FAIL identity_oracle: 1 problem(s)
+FAIL auth.ts dev bypass must require APP_ENV === local
+oracle exit=1
+mutant killed: dev-bypass-active-in-production
+--- mutant dev-bypass-cloudflare-profile -> identity_oracle.py must fail
+FAIL identity_oracle: 1 problem(s)
+FAIL auth.ts dev bypass must exclude the cloudflare profile
+oracle exit=1
+mutant killed: dev-bypass-cloudflare-profile
+--- mutant local-exp-optional -> identity_oracle.py must fail
+FAIL identity_oracle: 1 problem(s)
+FAIL identity/local.ts missing token: requiredClaims: ["exp", "sub", "email"]
+oracle exit=1
+mutant killed: local-exp-optional
+--- mutant access-adapter-removed -> identity_oracle.py must fail
+FAIL identity_oracle: 1 problem(s)
+FAIL missing file: src/server/identity/access.ts
+oracle exit=1
+mutant killed: access-adapter-removed
+--- mutant adr-removed -> identity_oracle.py must fail
+FAIL identity_oracle: 1 problem(s)
+FAIL missing file: docs/adr/ADR-0002-identidade-oidc-plugavel.md
+oracle exit=1
+mutant killed: adr-removed
+--- mutant bootstrap-second-admin-allowed -> bootstrap_oracle.py must fail
+PASS bootstrap-unlisted-email-403: status=403 code=identity_not_provisioned
+PASS bootstrap-first-admin: status=200
+FAIL bootstrap-second-admin-403: status=200 code=undefined
+FAIL bootstrap-single-user-row: users=2
+PASS bootstrap-admin-can-create-asset: status=201
+PASS cross-workspace-header-foreign-rejected: status=401
+PASS cross-workspace-own-membership-ok: status=200
+PASS cross-workspace-asset-hidden-404: status=404
+FAIL probe(bootstrap): 2 check(s) failed
+FAIL bootstrap_oracle: 1 problem(s)
+FAIL behavioral probe(bootstrap) exited 1
+oracle exit=1
+mutant killed: bootstrap-second-admin-allowed
+--- mutant bootstrap-unlisted-email-allowed -> bootstrap_oracle.py must fail
+FAIL bootstrap-unlisted-email-403: status=200 code=undefined
+FAIL bootstrap-first-admin: status=403
+PASS bootstrap-second-admin-403: status=403 code=identity_not_provisioned
+PASS bootstrap-single-user-row: users=1
+FAIL bootstrap-admin-can-create-asset: status=403
+PASS cross-workspace-header-foreign-rejected: status=401
+PASS cross-workspace-own-membership-ok: status=200
+PASS cross-workspace-asset-hidden-404: status=404
+FAIL probe(bootstrap): 3 check(s) failed
+FAIL bootstrap_oracle: 1 problem(s)
+FAIL behavioral probe(bootstrap) exited 1
+oracle exit=1
+mutant killed: bootstrap-unlisted-email-allowed
+--- mutant cross-workspace-header-trusted -> bootstrap_oracle.py must fail
+FAIL bootstrap_oracle: 1 problem(s)
+FAIL auth.ts x-workspace-id must select only among the caller's own memberships
+oracle exit=1
+mutant killed: cross-workspace-header-trusted
+--- mutant token-revocation-ignored -> scope_oracle.py must fail
+FAIL scope_oracle: 1 problem(s)
+FAIL auth.ts does not reject revoked service tokens
+oracle exit=1
+mutant killed: token-revocation-ignored
+--- mutant token-expiry-ignored -> scope_oracle.py must fail
+FAIL scope_oracle: 1 problem(s)
+FAIL auth.ts does not reject expired service tokens
+oracle exit=1
+mutant killed: token-expiry-ignored
+--- mutant legacy-scope-allowed -> scope_oracle.py must fail
+FAIL scope_oracle: 1 problem(s)
+FAIL worker.ts allowed service-token scopes must be exactly asset:resolve and execution:report
+oracle exit=1
+mutant killed: legacy-scope-allowed
+--- mutant token-plaintext-storage -> scope_oracle.py must fail
+PASS scope-admin-ready: status=200
+PASS scope-asset-published: status=200
+PASS scope-legacy-scope-rejected: status=422
+PASS scope-token-created-reg-prefix: status=201
+FAIL scope-asset-resolve-allowed: status=401
+FAIL scope-missing-execution-report-403: status=401
+FAIL scope-execution-report-allowed: status=401
+FAIL scope-token-stored-as-sha256: hash_match=false
+PASS scope-expired-token-401: status=401
+PASS scope-revoked-token-401: revoke=204 resolve=401
+FAIL probe(scope): 4 check(s) failed
+FAIL scope_oracle: 1 problem(s)
+FAIL behavioral probe(scope) exited 1
+oracle exit=1
+mutant killed: token-plaintext-storage
+PASS mutants: 17 mutants killed
+exit=0
+
+--- vitest summary ---
+ Test Files  6 passed | 1 skipped (7)
+      Tests  59 passed | 10 skipped (69)
+
+--- brasa_verify CHG-001 integrated ---
+exit=0
+PASS [integrated] change=CHG-001

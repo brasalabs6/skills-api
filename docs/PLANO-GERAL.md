@@ -1,10 +1,15 @@
-# Plano executivo — Prompt & Skill Registry 100% Cloudflare
+# Plano executivo — Prompt & Skill Registry (dois perfis: Cloudflare + Self-hosted A03)
 
-**Status:** especificação revisada v0.2; nenhum deploy, repositório novo ou backend implementado.
+**Status:** especificação histórica v0.2; a decisão D-01 foi **REVOGADA** por DP-02 (2026-12-15). Estado real de implementação: R05 consolidada (versionamento imutável + perfil self-hosted bootável).
 
-## Decisão fechada
+## Decisão vigente
 
-**Infraestrutura executável e dados inteiramente na Cloudflare:** Worker/React Router 7 para Studio + API; D1 para catálogo, snapshots, aliases, RBAC e auditoria; R2 para anexos; Workers AI para playground; Queues/Cron para webhooks; Access para login interno. Testes/CI podem executar no GitHub, mas os recursos produtivos são Cloudflare. Postgres/Supabase/Vercel **saíram da implementação**.
+**Paridade comportamental entre dois perfis atrás de portas** (`docs/adr/ADR-0001-paridade-cloudflare-selfhosted.md`):
+
+- **Perfil Cloudflare:** Worker + Hono para Studio + API; D1 para catálogo, snapshots, aliases, RBAC e auditoria; R2 para anexos; Workers AI para playground; Queues/Cron para webhooks; Access para login interno.
+- **Perfil Self-hosted A03:** Node LTS + Hono (`apps/selfhosted/main.ts`), sem conta Cloudflare e sem serviço central Brasa; PostgreSQL é o alvo do Ramo 14 (CHG-004), com o SQLite da R05 como stopgap documentado.
+
+A decisão histórica D-01 (perfil único Cloudflare, sem PostgreSQL) está revogada; Postgres/Supabase/Vercel deixaram de ser proibidos como dependências do perfil self-hosted.
 
 ## Produto
 
@@ -33,7 +38,7 @@ flowchart TD
 
 **Gates:** G0 decisões; G1 auth+DB; G2 versão/alias/consistência; G3 review/webhooks/AI; G4 QA/backup/segurança; G-RELEASE exige todos.
 
-## Caminhos alternativos (sem mudar a decisão 100% Cloudflare)
+## Caminhos alternativos (perfil Cloudflare)
 
 | Evento | Plano A | Contingência |
 |---|---|---|

@@ -39,8 +39,12 @@ R01 CRUD Prompt; R02 CRUD Skill; R03 versões imutáveis; R04 aliases staging/pr
 
 ## Mudanças para aprovação antes da implementação
 
-**Histórico da proposta v0.1, superada para implementação Cloudflare:** ADR-001 Next.js/Postgres e ADR-002 Auth externo eram alternativas antes da escolha posterior 100% Cloudflare. Ver decisões atuais em `12-decisions-risks.md`, stack vigente em `02-architecture.md` e mudanças em `16-cloudflare-source-deltas.md`.
+**Histórico da proposta v0.1, superada:** ADR-001 Next.js/Postgres e ADR-002 Auth externo eram alternativas antes da escolha posterior pelo perfil Cloudflare (D-01). Ver decisões atuais em `12-decisions-risks.md`, stack vigente em `02-architecture.md` e mudanças em `16-cloudflare-source-deltas.md`.
 
-## Adendo 2026-10-09: decisão posterior do usuário
+## Adendo 2026-10-09 (histórico): decisão posterior do usuário
 
-O usuário escolheu 100% Cloudflare, alterando a infraestrutura proposta nos rascunhos F1/F2/F3. Fonte original fala em PostgreSQL/JSONB; D1 é uma **decisão posterior** e NÃO deve ser retroatribuída aos PDFs. Mudanças e riscos descritos em [`16-cloudflare-source-deltas.md`](16-cloudflare-source-deltas.md).
+O usuário escolheu, em 2026-10-09, o perfil Cloudflare, alterando a infraestrutura proposta nos rascunhos F1/F2/F3. Fonte original fala em PostgreSQL/JSONB; D1 é uma **decisão posterior** e NÃO deve ser retroatribuída aos PDFs. Mudanças e riscos descritos em [`16-cloudflare-source-deltas.md`](16-cloudflare-source-deltas.md).
+
+## Adendo 2026-12-15 (vigente): D-01 REVOGADA por DP-02
+
+O proprietário revogou D-01 em `DECISOES-OPERADOR-2026-12-15.md` (DP-02): vigora a paridade comportamental **Cloudflare + Self-hosted A03** atrás de portas (Ramo 14: Node LTS + Hono + PostgreSQL no self-hosted; SQLite da R05 é stopgap até CHG-004). Ver `docs/adr/ADR-0001-paridade-cloudflare-selfhosted.md`.

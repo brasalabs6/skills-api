@@ -12,11 +12,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-audit --no-fund
+      - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
-      - run: npm test
       - run: npm run build
+      - run: npm test
+      - run: npm run test:negative
+      - run: npm run test:e2e
       - name: Verify domain invariants (SQLite)
         run: python3 tests/sqlite_schema_smoke.py
       - name: Validate D1 migrations locally
         run: npx wrangler d1 migrations apply DB --local
+      - name: Verify CHG-001 integrated
+        run: python3 scripts/brasa_verify.py --change CHG-001 --mode integrated

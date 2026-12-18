@@ -1,4 +1,6 @@
-# 09 — Operações, segurança e implantação 100% Cloudflare
+# 09 — Operações, segurança e implantação (perfis Cloudflare + Self-hosted A03)
+
+> D-01 (perfil único Cloudflare) foi **REVOGADA** por DP-02 (2026-12-15). O perfil self-hosted A03 roda sem conta Cloudflare e sem serviço central Brasa; a identidade self-hosted usa JWT HS256 local (`SELFHOSTED_JWT_*`) como stopgap até CHG-002 (OIDC plugável). Ver `docs/adr/ADR-0001-paridade-cloudflare-selfhosted.md`.
 
 ## Superfície e ameaças
 

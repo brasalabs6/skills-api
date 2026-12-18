@@ -1,0 +1,46 @@
+# RED baseline evidence — CHG-002 oracles against clean checkout of change/skills-api/chg-001 @ 23c05ba1c4b1af98ac59dd8ed1bcbea72f43bbc2
+# Generated: 2026-12-18
+# Command: git archive 23c05ba1c4b1af98ac59dd8ed1bcbea72f43bbc2 | tar -x -C /tmp/skills-chg002-red
+# Note: scope_oracle is a parity oracle (service tokens were delivered by CHG-001/003) and is GREEN on the base;
+#       identity_oracle and bootstrap_oracle are RED on the base (no IdentityProvider port, no exp enforcement, no kid rate-limit, dev bypass not locked).
+
+## run_oracles.py against base 23c05ba
+$ BRASA_ORACLE_ROOT=/tmp/skills-chg002-red python3 tests/acceptance/CHG-002/run_oracles.py
+$ python3 tests/acceptance/chg-002/oracles/bootstrap_oracle.py
+FAIL bootstrap_oracle: 1 problem(s)
+FAIL auth.ts x-workspace-id must select only among the caller's own memberships
+exit=1
+$ python3 tests/acceptance/chg-002/oracles/identity_oracle.py
+FAIL identity_oracle: 15 problem(s)
+FAIL missing file: src/server/identity/types.ts
+FAIL missing file: src/server/identity/oidc.ts
+FAIL missing file: src/server/identity/access.ts
+FAIL missing file: src/server/identity/local.ts
+FAIL missing file: src/server/identity/verify.ts
+FAIL missing file: src/server/identity/jwks.ts
+FAIL auth.ts does not iterate OIDC -> Access -> local providers
+FAIL auth.ts does not loop over configured providers
+FAIL auth.ts dev bypass must require APP_ENV === local
+FAIL auth.ts dev bypass must exclude the cloudflare profile
+FAIL auth.ts dev bypass must require localhost hostname
+FAIL auth.ts dev bypass must compare the key in constant time
+FAIL auth.ts does not use canonical (issuer, subject) key
+FAIL missing file: docs/adr/ADR-0002-identidade-oidc-plugavel.md
+FAIL missing file: tests/identity.test.ts
+exit=1
+$ python3 tests/acceptance/chg-002/oracles/scope_oracle.py
+PASS scope-admin-ready: status=200
+PASS scope-asset-published: status=200
+PASS scope-legacy-scope-rejected: status=422
+PASS scope-token-created-reg-prefix: status=201
+PASS scope-asset-resolve-allowed: status=200
+PASS scope-missing-execution-report-403: status=403
+PASS scope-execution-report-allowed: status=200
+PASS scope-token-stored-as-sha256: hash_match=true
+PASS scope-expired-token-401: status=401
+PASS scope-revoked-token-401: revoke=204 resolve=401
+PASS probe(scope): 10 checks green
+PASS scope_oracle: service tokens hashed, scoped (asset:resolve/execution:report), expiring and revocable in both profiles
+exit=0
+FAIL run_oracles: bootstrap_oracle.py, identity_oracle.py
+exit=1
